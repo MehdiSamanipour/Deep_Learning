@@ -1,0 +1,133 @@
+{
+    "warning": "Sanity-check metrics from an untrained BDD100K prediction head. Do not use as experimental results.",
+    "daytime": {
+        "domain": "Daytime Dev Sanity",
+        "num_images": 100,
+        "map": 9.644772944739088e-05,
+        "map_50": 0.0004707290790975094,
+        "map_75": 1.1532109056133777e-05,
+        "map_small": 0.00012743555998895317,
+        "map_medium": 0.00010607105650706217,
+        "map_large": 0.00030186265939846635,
+        "mar_100": 0.016238996759057045,
+        "inference_seconds": 5.273654999997234,
+        "images_per_second": 18.962180878357128,
+        "per_class": {
+            "person": {
+                "class_id": 1,
+                "map": 0.0,
+                "mar_100": 0.0
+            },
+            "rider": {
+                "class_id": 2,
+                "map": 0.0,
+                "mar_100": 0.0
+            },
+            "car": {
+                "class_id": 3,
+                "map": 0.00021956884302198887,
+                "mar_100": 0.014332784339785576
+            },
+            "truck": {
+                "class_id": 4,
+                "map": 0.0,
+                "mar_100": 0.0
+            },
+            "bus": {
+                "class_id": 5,
+                "map": 0.0006484607001766562,
+                "mar_100": 0.13181817531585693
+            },
+            "train": {
+                "class_id": 6,
+                "map": -1.0,
+                "mar_100": -1.0
+            },
+            "motor": {
+                "class_id": 7,
+                "map": 0.0,
+                "mar_100": 0.0
+            },
+            "bike": {
+                "class_id": 8,
+                "map": 0.0,
+                "mar_100": 0.0
+            },
+            "traffic light": {
+                "class_id": 9,
+                "map": 0.0,
+                "mar_100": 0.0
+            },
+            "traffic sign": {
+                "class_id": 10,
+                "map": 0.0,
+                "mar_100": 0.0
+            }
+        }
+    },
+    "night": {
+        "domain": "Night Dev Sanity",
+        "num_images": 100,
+        "map": 2.1045381799922325e-05,
+        "map_50": 0.00011876488133566454,
+        "map_75": 4.247528977430193e-07,
+        "map_small": 2.768740898773103e-07,
+        "map_medium": 2.044267785095144e-05,
+        "map_large": 0.00017231868696399033,
+        "mar_100": 0.008831731043756008,
+        "inference_seconds": 5.404492199915694,
+        "images_per_second": 18.503125973899994,
+        "per_class": {
+            "person": {
+                "class_id": 1,
+                "map": 0.0,
+                "mar_100": 0.0
+            },
+            "rider": {
+                "class_id": 2,
+                "map": 0.0,
+                "mar_100": 0.0
+            },
+            "car": {
+                "class_id": 3,
+                "map": 4.2636700527509674e-05,
+                "mar_100": 0.00675830477848649
+            },
+            "truck": {
+                "class_id": 4,
+                "map": 0.0,
+                "mar_100": 0.0
+            },
+            "bus": {
+                "class_id": 5,
+                "map": 0.00014677173749078065,
+                "mar_100": 0.072727270424366
+            },
+            "train": {
+                "class_id": 6,
+                "map": -1.0,
+                "mar_100": -1.0
+            },
+            "motor": {
+                "class_id": 7,
+                "map": 0.0,
+                "mar_100": 0.0
+            },
+            "bike": {
+                "class_id": 8,
+                "map": 0.0,
+                "mar_100": 0.0
+            },
+            "traffic light": {
+                "class_id": 9,
+                "map": 0.0,
+                "mar_100": 0.0
+            },
+            "traffic sign": {
+                "class_id": 10,
+                "map": 0.0,
+                "mar_100": 0.0
+            }
+        }
+    }
+}

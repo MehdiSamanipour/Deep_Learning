@@ -1,0 +1,13 @@
+{
+    "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU",
+    "batch_size": 4,
+    "warmup_steps": 3,
+    "benchmark_steps": 20,
+    "average_loss": 1.620132851600647,
+    "average_step_time_seconds": 0.39594662999879804,
+    "images_per_second": 10.102371625216618,
+    "peak_allocated_gb": 2.9639267921447754,
+    "peak_reserved_gb": 3.279296875,
+    "full_training_samples": 33120,
+    "estimated_full_epoch_hours": 0.9106772489972355
+}

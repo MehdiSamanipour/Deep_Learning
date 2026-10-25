@@ -1,0 +1,631 @@
+import argparse
+import json
+import random
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import torch
+import yaml
+from torch.utils.data import DataLoader
+
+from augmentations import build_training_transform
+from dataset import (
+    BDD100KDetectionDataset,
+    detection_collate_fn,
+)
+from evaluate import (
+    evaluate_detector,
+    print_evaluation_results,
+)
+from model import build_model
+
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def resolve_path(path_value):
+    path = Path(path_value)
+
+    if path.is_absolute():
+        return path
+
+    return PROJECT_ROOT / path
+
+
+def load_config(config_path):
+    with open(
+        config_path,
+        "r",
+        encoding="utf-8",
+    ) as file:
+        return yaml.safe_load(file)
+
+
+def set_seed(seed):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+
+
+def create_loader(
+    manifest_path,
+    data_root,
+    batch_size,
+    num_workers,
+    shuffle,
+    seed,
+    transform=None,
+):
+    dataset = BDD100KDetectionDataset(
+        manifest_path=manifest_path,
+        data_root=data_root,
+        transform=transform,
+    )
+
+    generator = torch.Generator()
+    generator.manual_seed(seed)
+
+    loader = DataLoader(
+        dataset,
+        batch_size=batch_size,
+        shuffle=shuffle,
+        num_workers=num_workers,
+        pin_memory=True,
+        collate_fn=detection_collate_fn,
+        persistent_workers=(num_workers > 0),
+        generator=generator,
+    )
+
+    return dataset, loader
+
+
+def move_targets_to_device(targets, device):
+    return [
+        {
+            key: value.to(
+                device,
+                non_blocking=True,
+            )
+            for key, value in target.items()
+        }
+        for target in targets
+    ]
+
+
+def train_one_epoch(
+    model,
+    data_loader,
+    optimizer,
+    scaler,
+    device,
+    epoch,
+    log_every,
+    amp_enabled,
+    max_steps=None,
+):
+    model.train()
+
+    running_losses = {}
+    total_steps = 0
+
+    torch.cuda.empty_cache()
+    torch.cuda.reset_peak_memory_stats()
+
+    start_time = time.perf_counter()
+
+    for step, (images, targets) in enumerate(
+        data_loader,
+        start=1,
+    ):
+        images = [
+            image.to(
+                device,
+                non_blocking=True,
+            )
+            for image in images
+        ]
+
+        targets = move_targets_to_device(
+            targets,
+            device,
+        )
+
+        optimizer.zero_grad(set_to_none=True)
+
+        with torch.amp.autocast(
+            device_type="cuda",
+            dtype=torch.float16,
+            enabled=amp_enabled,
+        ):
+            loss_dict = model(
+                images,
+                targets,
+            )
+
+            total_loss = sum(
+                loss
+                for loss in loss_dict.values()
+            )
+
+        if not torch.isfinite(total_loss).item():
+            raise RuntimeError(
+                f"Non-finite loss detected: {total_loss.item()}"
+            )
+
+        scaler.scale(total_loss).backward()
+        scaler.step(optimizer)
+        scaler.update()
+
+        current_losses = {
+            name: loss.detach().item()
+            for name, loss in loss_dict.items()
+        }
+        current_losses["total_loss"] = total_loss.detach().item()
+
+        for name, value in current_losses.items():
+            running_losses[name] = (
+                running_losses.get(name, 0.0)
+                + value
+            )
+
+        total_steps += 1
+
+        if step == 1 or step % log_every == 0:
+            print(
+                f"Epoch {epoch} | "
+                f"Step {step:,}/{len(data_loader):,} | "
+                f"Loss: {total_loss.item():.4f}"
+            )
+
+        if max_steps is not None and total_steps >= max_steps:
+            break
+
+    torch.cuda.synchronize()
+
+    elapsed_seconds = time.perf_counter() - start_time
+
+    average_losses = {
+        name: value / total_steps
+        for name, value in running_losses.items()
+    }
+
+    peak_allocated_gb = (
+        torch.cuda.max_memory_allocated()
+        / (1024 ** 3)
+    )
+
+    peak_reserved_gb = (
+        torch.cuda.max_memory_reserved()
+        / (1024 ** 3)
+    )
+
+    average_losses["training_seconds"] = elapsed_seconds
+    average_losses["peak_allocated_gb"] = peak_allocated_gb
+    average_losses["peak_reserved_gb"] = peak_reserved_gb
+    average_losses["steps"] = total_steps
+
+    return average_losses
+
+
+def save_checkpoint(
+    path,
+    model,
+    optimizer,
+    scaler,
+    epoch,
+    best_night_map,
+    config,
+):
+    checkpoint = {
+        "epoch": epoch,
+        "model_state_dict": model.state_dict(),
+        "optimizer_state_dict": optimizer.state_dict(),
+        "scaler_state_dict": scaler.state_dict(),
+        "best_night_map": best_night_map,
+        "config": config,
+    }
+
+    torch.save(checkpoint, path)
+
+
+def load_checkpoint(
+    checkpoint_path,
+    model,
+    optimizer,
+    scaler,
+    device,
+):
+    checkpoint = torch.load(
+        checkpoint_path,
+        map_location=device,
+        weights_only=False,
+    )
+
+    model.load_state_dict(
+        checkpoint["model_state_dict"]
+    )
+    optimizer.load_state_dict(
+        checkpoint["optimizer_state_dict"]
+    )
+    scaler.load_state_dict(
+        checkpoint["scaler_state_dict"]
+    )
+
+    start_epoch = checkpoint["epoch"] + 1
+    best_night_map = checkpoint.get(
+        "best_night_map",
+        float("-inf"),
+    )
+
+    return start_epoch, best_night_map
+
+
+def save_json(data, path):
+    with open(
+        path,
+        "w",
+        encoding="utf-8",
+    ) as file:
+        json.dump(
+            data,
+            file,
+            indent=4,
+        )
+
+
+def main():
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument(
+        "--config",
+        required=True,
+        type=str,
+    )
+
+    parser.add_argument(
+        "--resume",
+        default=None,
+        type=str,
+    )
+
+    parser.add_argument(
+        "--smoke-test",
+        action="store_true",
+    )
+
+    args = parser.parse_args()
+
+    config_path = resolve_path(args.config)
+    config = load_config(config_path)
+
+    seed = int(config["seed"])
+    set_seed(seed)
+
+    if not torch.cuda.is_available():
+        raise RuntimeError("CUDA is required.")
+
+    device = torch.device("cuda")
+
+    experiment_name = config["experiment"]["name"]
+
+    data_root = resolve_path(
+        config["data"]["root"]
+    )
+
+    train_manifest = resolve_path(
+        config["data"]["train_manifest"]
+    )
+
+    daytime_dev_manifest = resolve_path(
+        config["data"]["daytime_dev_manifest"]
+    )
+
+    night_dev_manifest = resolve_path(
+        config["data"]["night_dev_manifest"]
+    )
+
+    augmentation_name = config["data"].get(
+        "augmentation",
+        "none",
+    )
+
+    training_config = config["training"]
+    evaluation_config = config["evaluation"]
+
+    output_dir = resolve_path(
+        config["output"]["directory"]
+    )
+
+    if args.smoke_test:
+        output_dir = (
+            output_dir.parent
+            / f"{experiment_name}_smoke"
+        )
+
+    output_dir.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    history_path = output_dir / "history.csv"
+
+    if (
+        history_path.exists()
+        and args.resume is None
+        and not args.smoke_test
+    ):
+        raise RuntimeError(
+            f"Existing experiment history found at {history_path}. "
+            "Use --resume with last.pth or choose a new output directory."
+        )
+
+    train_transform = build_training_transform(
+        augmentation_name
+    )
+
+    print("=" * 70)
+    print("BDD100K FASTER R-CNN TRAINING")
+    print("=" * 70)
+
+    print()
+    print(f"Experiment: {experiment_name}")
+    print(f"Augmentation: {augmentation_name}")
+    print(f"GPU: {torch.cuda.get_device_name(0)}")
+    print(f"Output: {output_dir}")
+
+    train_dataset, train_loader = create_loader(
+        manifest_path=train_manifest,
+        data_root=data_root,
+        batch_size=int(training_config["batch_size"]),
+        num_workers=int(training_config["num_workers"]),
+        shuffle=True,
+        seed=seed,
+        transform=train_transform,
+    )
+
+    _, daytime_dev_loader = create_loader(
+        manifest_path=daytime_dev_manifest,
+        data_root=data_root,
+        batch_size=int(evaluation_config["batch_size"]),
+        num_workers=int(evaluation_config["num_workers"]),
+        shuffle=False,
+        seed=seed,
+        transform=None,
+    )
+
+    _, night_dev_loader = create_loader(
+        manifest_path=night_dev_manifest,
+        data_root=data_root,
+        batch_size=int(evaluation_config["batch_size"]),
+        num_workers=int(evaluation_config["num_workers"]),
+        shuffle=False,
+        seed=seed,
+        transform=None,
+    )
+
+    print()
+    print(f"Training samples: {len(train_dataset):,}")
+
+    model = build_model(
+        num_classes=int(config["model"]["num_classes"]),
+        min_size=int(config["model"]["min_size"]),
+        max_size=int(config["model"]["max_size"]),
+    )
+
+    model.roi_heads.score_thresh = float(
+        evaluation_config["score_threshold"]
+    )
+
+    model.to(device)
+
+    optimizer = torch.optim.SGD(
+        model.parameters(),
+        lr=float(training_config["learning_rate"]),
+        momentum=float(training_config["momentum"]),
+        weight_decay=float(training_config["weight_decay"]),
+    )
+
+    amp_enabled = bool(training_config["amp"])
+
+    scaler = torch.amp.GradScaler(
+        "cuda",
+        enabled=amp_enabled,
+    )
+
+    start_epoch = 1
+    best_night_map = float("-inf")
+
+    if args.resume is not None:
+        checkpoint_path = resolve_path(args.resume)
+
+        print()
+        print(f"Resuming from: {checkpoint_path}")
+
+        start_epoch, best_night_map = load_checkpoint(
+            checkpoint_path,
+            model,
+            optimizer,
+            scaler,
+            device,
+        )
+
+        print(f"Resume epoch: {start_epoch}")
+
+    history = []
+
+    if history_path.exists() and not args.smoke_test:
+        existing_history = pd.read_csv(history_path)
+        history = existing_history.to_dict(orient="records")
+
+    total_epochs = int(training_config["epochs"])
+
+    if args.smoke_test:
+        total_epochs = 1
+
+    for epoch in range(
+        start_epoch,
+        total_epochs + 1,
+    ):
+        print()
+        print("=" * 70)
+        print(f"EPOCH {epoch}/{total_epochs}")
+        print("=" * 70)
+
+        max_steps = 100 if args.smoke_test else None
+
+        train_metrics = train_one_epoch(
+            model=model,
+            data_loader=train_loader,
+            optimizer=optimizer,
+            scaler=scaler,
+            device=device,
+            epoch=epoch,
+            log_every=int(training_config["log_every"]),
+            amp_enabled=amp_enabled,
+            max_steps=max_steps,
+        )
+
+        print()
+        print(
+            f"Average training loss: "
+            f"{train_metrics['total_loss']:.4f}"
+        )
+        print(
+            f"Training time: "
+            f"{train_metrics['training_seconds'] / 60:.2f} min"
+        )
+        print(
+            f"Peak allocated VRAM: "
+            f"{train_metrics['peak_allocated_gb']:.2f} GB"
+        )
+
+        if args.smoke_test:
+            print()
+            print("=" * 70)
+            print("SMOKE TEST PASSED")
+            print("=" * 70)
+
+            save_checkpoint(
+                output_dir / "smoke_test_last.pth",
+                model,
+                optimizer,
+                scaler,
+                epoch,
+                best_night_map,
+                config,
+            )
+            break
+
+        daytime_results = evaluate_detector(
+            model=model,
+            data_loader=daytime_dev_loader,
+            device=device,
+            domain_name=f"Daytime Dev Epoch {epoch}",
+        )
+
+        print_evaluation_results(daytime_results)
+
+        night_results = evaluate_detector(
+            model=model,
+            data_loader=night_dev_loader,
+            device=device,
+            domain_name=f"Night Dev Epoch {epoch}",
+        )
+
+        print_evaluation_results(night_results)
+
+        epoch_metrics = {
+            "epoch": epoch,
+            "train_total_loss": train_metrics["total_loss"],
+            "train_loss_classifier": train_metrics.get("loss_classifier"),
+            "train_loss_box_reg": train_metrics.get("loss_box_reg"),
+            "train_loss_objectness": train_metrics.get("loss_objectness"),
+            "train_loss_rpn_box_reg": train_metrics.get("loss_rpn_box_reg"),
+            "training_seconds": train_metrics["training_seconds"],
+            "peak_allocated_gb": train_metrics["peak_allocated_gb"],
+            "daytime_dev_map": daytime_results["map"],
+            "daytime_dev_ap50": daytime_results["map_50"],
+            "night_dev_map": night_results["map"],
+            "night_dev_ap50": night_results["map_50"],
+        }
+
+        history.append(epoch_metrics)
+
+        pd.DataFrame(history).to_csv(
+            history_path,
+            index=False,
+        )
+
+        evaluation_path = (
+            output_dir
+            / f"evaluation_epoch_{epoch:02d}.json"
+        )
+
+        save_json(
+            {
+                "epoch": epoch,
+                "daytime_dev": daytime_results,
+                "night_dev": night_results,
+            },
+            evaluation_path,
+        )
+
+        current_night_map = night_results["map"]
+
+        if current_night_map > best_night_map:
+            best_night_map = current_night_map
+
+            best_checkpoint = (
+                output_dir
+                / "best_night_map.pth"
+            )
+
+            save_checkpoint(
+                best_checkpoint,
+                model,
+                optimizer,
+                scaler,
+                epoch,
+                best_night_map,
+                config,
+            )
+
+            print()
+            print("New best night-time development mAP.")
+            print(
+                f"Best Night Dev mAP: "
+                f"{best_night_map * 100:.2f}%"
+            )
+
+        last_checkpoint = output_dir / "last.pth"
+
+        save_checkpoint(
+            last_checkpoint,
+            model,
+            optimizer,
+            scaler,
+            epoch,
+            best_night_map,
+            config,
+        )
+
+    if not args.smoke_test:
+        print()
+        print("=" * 70)
+        print("TRAINING COMPLETED")
+        print("=" * 70)
+
+        print()
+        print(
+            f"Best Night Dev mAP: "
+            f"{best_night_map * 100:.2f}%"
+        )
+        print("Results directory:")
+        print(output_dir)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,259 @@
+import random
+
+import numpy as np
+import torch
+from PIL import Image, ImageFilter
+from torchvision.transforms import functional as F
+
+
+class SimpleLowLightAugmentation:
+    def __init__(
+        self,
+        probability=0.8,
+        brightness_range=(0.25, 0.65),
+        gamma_range=(1.3, 2.2),
+    ):
+        self.probability = probability
+        self.brightness_range = brightness_range
+        self.gamma_range = gamma_range
+
+    def __call__(self, image, target):
+        if random.random() < self.probability:
+            brightness_factor = random.uniform(
+                *self.brightness_range
+            )
+
+            image = F.adjust_brightness(
+                image,
+                brightness_factor,
+            )
+
+            gamma = random.uniform(
+                *self.gamma_range
+            )
+
+            image = F.adjust_gamma(
+                image,
+                gamma=gamma,
+                gain=1.0,
+            )
+
+        image = F.to_tensor(image)
+
+        return image, target
+
+
+class RealisticLowLightAugmentation:
+    def __init__(
+        self,
+        probability=0.8,
+        brightness_range=(0.20, 0.60),
+        gamma_range=(1.4, 2.4),
+        noise_std_range=(0.005, 0.035),
+        blur_probability=0.30,
+        color_shift_probability=0.50,
+        glare_probability=0.25,
+    ):
+        self.probability = probability
+        self.brightness_range = brightness_range
+        self.gamma_range = gamma_range
+        self.noise_std_range = noise_std_range
+        self.blur_probability = blur_probability
+        self.color_shift_probability = color_shift_probability
+        self.glare_probability = glare_probability
+
+    def _apply_color_shift(self, image):
+        image_array = np.asarray(
+            image,
+            dtype=np.float32,
+        ).copy() / 255.0
+
+        red_scale = random.uniform(
+            0.85,
+            1.10,
+        )
+
+        green_scale = random.uniform(
+            0.85,
+            1.05,
+        )
+
+        blue_scale = random.uniform(
+            0.90,
+            1.20,
+        )
+
+        image_array[..., 0] *= red_scale
+        image_array[..., 1] *= green_scale
+        image_array[..., 2] *= blue_scale
+
+        image_array = np.clip(
+            image_array,
+            0.0,
+            1.0,
+        )
+
+        image_array = (
+            image_array * 255.0
+        ).astype(np.uint8)
+
+        return Image.fromarray(image_array)
+
+    def _apply_noise(self, image):
+        tensor = F.to_tensor(image)
+
+        noise_std = random.uniform(
+            *self.noise_std_range
+        )
+
+        noise = torch.randn_like(
+            tensor
+        ) * noise_std
+
+        tensor = torch.clamp(
+            tensor + noise,
+            0.0,
+            1.0,
+        )
+
+        return F.to_pil_image(tensor)
+
+    def _apply_glare(self, image):
+        image_array = np.asarray(
+            image,
+            dtype=np.float32,
+        ).copy()
+
+        height, width = image_array.shape[:2]
+
+        center_x = random.randint(
+            int(width * 0.2),
+            int(width * 0.8),
+        )
+
+        center_y = random.randint(
+            int(height * 0.15),
+            int(height * 0.60),
+        )
+
+        radius = random.randint(
+            max(20, int(width * 0.02)),
+            max(30, int(width * 0.08)),
+        )
+
+        strength = random.uniform(
+            0.15,
+            0.45,
+        )
+
+        yy, xx = np.ogrid[
+            :height,
+            :width,
+        ]
+
+        distance = np.sqrt(
+            (xx - center_x) ** 2
+            + (yy - center_y) ** 2
+        )
+
+        mask = np.exp(
+            -(distance ** 2)
+            / (2.0 * radius ** 2)
+        )
+
+        mask = mask[..., None] * strength
+
+        glare_color = np.array(
+            [255.0, 235.0, 190.0],
+            dtype=np.float32,
+        )
+
+        image_array = (
+            image_array * (1.0 - mask)
+            + glare_color * mask
+        )
+
+        image_array = np.clip(
+            image_array,
+            0,
+            255,
+        ).astype(np.uint8)
+
+        return Image.fromarray(image_array)
+
+    def __call__(self, image, target):
+        if random.random() < self.probability:
+            brightness_factor = random.uniform(
+                *self.brightness_range
+            )
+
+            image = F.adjust_brightness(
+                image,
+                brightness_factor,
+            )
+
+            gamma = random.uniform(
+                *self.gamma_range
+            )
+
+            image = F.adjust_gamma(
+                image,
+                gamma=gamma,
+                gain=1.0,
+            )
+
+            if (
+                random.random()
+                < self.color_shift_probability
+            ):
+                image = self._apply_color_shift(
+                    image
+                )
+
+            image = self._apply_noise(
+                image
+            )
+
+            if (
+                random.random()
+                < self.blur_probability
+            ):
+                radius = random.uniform(
+                    0.3,
+                    1.2,
+                )
+
+                image = image.filter(
+                    ImageFilter.GaussianBlur(
+                        radius=radius
+                    )
+                )
+
+            if (
+                random.random()
+                < self.glare_probability
+            ):
+                image = self._apply_glare(
+                    image
+                )
+
+        image = F.to_tensor(image)
+
+        return image, target
+
+
+def build_training_transform(
+    augmentation_name,
+):
+    if augmentation_name == "none":
+        return None
+
+    if augmentation_name == "simple_lowlight":
+        return SimpleLowLightAugmentation()
+
+    if augmentation_name == "realistic_lowlight":
+        return RealisticLowLightAugmentation()
+
+    raise ValueError(
+        f"Unknown augmentation: {augmentation_name}"
+    )

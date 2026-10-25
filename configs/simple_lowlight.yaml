@@ -1,0 +1,34 @@
+experiment:
+  name: simple_lowlight
+
+seed: 42
+
+data:
+  root: data/bdd100k
+  train_manifest: outputs/metrics/daytime_train.csv
+  daytime_dev_manifest: outputs/metrics/daytime_dev.csv
+  night_dev_manifest: outputs/metrics/night_dev.csv
+  augmentation: simple_lowlight
+
+model:
+  num_classes: 11
+  min_size: 640
+  max_size: 1024
+
+training:
+  epochs: 5
+  batch_size: 4
+  learning_rate: 0.005
+  momentum: 0.9
+  weight_decay: 0.0005
+  num_workers: 2
+  amp: true
+  log_every: 100
+
+evaluation:
+  batch_size: 4
+  num_workers: 2
+  score_threshold: 0.001
+
+output:
+  directory: outputs/experiments/simple_lowlight
