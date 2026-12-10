@@ -74,7 +74,21 @@ ResNet residual connections support optimization of deep feature extractors, whi
 
 Faster R-CNN separates proposal generation from final classification and localization. It is suitable for the controlled study because the detector can remain fixed while the training distribution changes. We did not benchmark other detector architectures, so this is not a claim that Faster R-CNN is universally better than one-stage detectors.
 
-In [model.py](src/model.py), the COCO box predictor is replaced with a new 11-class FastRCNNPredictor. The code does not explicitly set trainable_backbone_layers, so it inherits the pretrained model's Torchvision default. It should not be described as explicitly unfreezing every backbone layer. Exact trainability can be inspected with the command in Section 8.
+In [model.py](src/model.py), the COCO box predictor is replaced with a new 11-class FastRCNNPredictor. The code does not explicitly set `trainable_backbone_layers`, so it inherits the pretrained model's Torchvision default.
+
+A local architecture audit on 10 December 2026 reconstructed the unchanged model using Python 3.14.7, PyTorch 2.14.1+cu132 and Torchvision 0.29.1+cu132. It confirmed the following parameter counts:
+
+| Module | Total parameters | Trainable | Frozen |
+|---|---:|---:|---:|
+| ResNet-50 body | 23,454,912 | 23,232,512 | 222,400 |
+| FPN | 3,344,384 | 3,344,384 | 0 |
+| RPN | 593,935 | 593,935 | 0 |
+| RoI heads (including box predictor) | 13,952,055 | 13,952,055 | 0 |
+| **Complete detector** | **41,345,286** | **41,122,886** | **222,400** |
+
+The initial convolution (9,408 parameters) and residual stage `layer1` (212,992 parameters) are frozen; residual stages `layer2`, `layer3` and `layer4`, FPN, RPN and the RoI heads are trainable. The new box predictor has 56,375 parameters, already included in the RoI-head count. The trainable fraction is 99.46% by parameter count. Non-parameter buffers are not counted.
+
+This is partial backbone fine-tuning, not full-layer unfreezing or head-only feature extraction. It retains the early pretrained parameters while allowing the later representation and detection heads to adapt. The audit reconstructed the architecture without training or loading the saved BDD100K checkpoints; it verifies the model builder in the restored environment rather than independently establishing the provenance of each historical checkpoint.
 
 The shorter image side targets 640 pixels, subject to a maximum longer side of 1024 pixels. For a 1280 × 720 input, the resulting pre-padding dimensions are approximately 1024 × 576. The aspect ratio is preserved.
 
@@ -153,7 +167,7 @@ All four models use the same nominal maximum training budget.
 
 The hardware benchmark measured approximately 10.10 training images/s and 2.96 GiB peak allocated GPU memory with batch size 4. This supported a feasible local training budget. Each run processes 8,280 batches per epoch and 41,400 batches over five epochs. AMP is used to reduce computational and memory costs; the number of successful optimizer updates need not be identical to the nominal number of batches.
 
-SGD with momentum is a practical fine-tuning choice, and weight decay regularizes the trainable parameters. These are fixed experimental settings, not the result of an exhaustive hyperparameter search. Five epochs define an equal-compute-budget comparison rather than guaranteeing convergence for every variant.
+SGD with momentum is a practical fine-tuning choice, and weight decay regularizes the trainable parameters. These are fixed experimental settings, not the result of an exhaustive hyperparameter search. Five epochs define an equal nominal training-step and image budget, rather than equal wall-clock time or guaranteed convergence for every variant.
 
 After each epoch, the unaugmented daytime and night-time development sets are evaluated. The saved best_night_map.pth checkpoint maximizes night-development mAP. Final evaluation uses only the selected checkpoints, not the last epoch by default.
 
@@ -264,7 +278,9 @@ Raw dataset images, raw annotation files, local virtual environments, third-part
 
 ### Environment setup (Windows PowerShell)
 
-The original local experiments used a CUDA-capable NVIDIA GPU. The dependency lock records PyTorch 2.14.1+cu132 and Torchvision 0.29.1+cu132. Use a Python version and CUDA-enabled wheels compatible with the lock and your NVIDIA driver. The lock is a record of the original environment, not a guarantee of installation on every platform.
+The original environment recorded Python 3.14.7, PyTorch 2.14.1+cu132 and Torchvision 0.29.1+cu132. The original hardware benchmark identifies an NVIDIA GeForce RTX 4050 Laptop GPU. During the local environment recovery and architecture audit on 10 December 2026, the same software versions imported successfully and CUDA was reported available on an NVIDIA T1000 8GB. The current GPU is therefore distinct from the original benchmark hardware; the historical training times and memory results are not measurements of the T1000.
+
+Use a Python version and CUDA-enabled wheels compatible with the lock and your NVIDIA driver. The lock is a record of the original environment, not a guarantee of installation on every platform.
 
 For a lightweight checkout of code and results without automatically downloading all LFS checkpoints:
 
