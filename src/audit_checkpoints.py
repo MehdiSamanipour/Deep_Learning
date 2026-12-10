@@ -36,6 +36,30 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def compare_saved_config(name, saved, current):
+    """Allow only the observed Baseline omission of the original default."""
+    if saved == current:
+        return "EXACT MATCH"
+
+    if (
+        name == "baseline_daytime"
+        and isinstance(saved, dict)
+        and isinstance(saved.get("data"), dict)
+        and "augmentation" not in saved["data"]
+    ):
+        # Original train.py uses config["data"].get("augmentation", "none").
+        # Original augmentations.py returns None for "none".
+        # Copy only the affected dictionaries; never modify saved metadata.
+        normalized = {
+            **saved,
+            "data": {**saved["data"], "augmentation": "none"},
+        }
+        if normalized == current:
+            return "EQUIVALENT (missing data.augmentation defaults to none)"
+
+    raise ValueError(f"Saved configuration mismatch: {name}")
+
+
 def verify_lfs(path):
     # Read the original Git blob, which contains the LFS pointer, not weights.
     relative = path.relative_to(ROOT).as_posix()
@@ -100,7 +124,7 @@ def main():
                 f"Selected development mAP mismatch: {name}")
         with (ROOT / "configs" / config_file).open(encoding="utf-8-sig") as stream:
             config = yaml.safe_load(stream)
-        require(checkpoint["config"] == config, f"Saved configuration mismatch: {name}")
+        config_status = compare_saved_config(name, checkpoint["config"], config)
         # Check tensor validity without a forward pass or parameter update.
         state = checkpoint["model_state_dict"]
         for key, tensor in state.items():
@@ -110,7 +134,7 @@ def main():
         model.load_state_dict(state, strict=True)
         print(f"  Selected epoch: {epoch}")
         print(f"  Recorded night development mAP (IoU 0.50-0.95): {100*score:.2f}%")
-        print("  Saved configuration: MATCH")
+        print(f"  Saved configuration: {config_status}")
         print("  Model tensors: FINITE; strict state_dict load: PASS")
         print("  Checkpoint: PASS")
         del state, checkpoint
