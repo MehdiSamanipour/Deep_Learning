@@ -4,17 +4,9 @@
 
 Mehdi Samanipour · Koorosh Moaveninejad · Awaz Khalil · Helan Osman
 
-## Final deliverables
+## Academic deliverables
 
-The revised [report PDF](report/Group31_Deep_Learning.pdf), [complete LaTeX source](report/main.tex), [English individual-video script](video/Individual_Discussion_Video.md) and [video reading copy](video/Individual_Discussion_Video.pdf) are included in this repository. The report retains three body pages plus references; the spoken video text contains 1,297 written words, approximately ten minutes with natural pauses. The [source audit](docs/reproducibility/course_source_audit.md) identifies the supplied lecture and textbook sections used in the report.
-
-To rebuild the delivery archives from this full checkout after compiling the report and video reading copy:
-
-```powershell
-python scripts/export_submission.py --output-dir ../Group31_Delivery
-```
-
-The [Windows synchronization script](scripts/Sync_Local_Project.ps1) updates an existing `main` checkout by fast-forward and preserves local changes in a stash for review. It does not automatically reapply the previous changes. See [final review notes](docs/reproducibility/final_review.md) for what was actually checked.
+The report, LaTeX source, individual-video materials and submission packaging scripts are retained separately by the authors and are not included in the current public checkout. The public repository contains the research implementation, configurations, recorded results and reproducibility documentation. See the [source audit](docs/reproducibility/course_source_audit.md) and [review notes](docs/reproducibility/final_review.md).
 
 Department of Electrical and Computer Engineering, Aarhus University, Denmark  
 December 2026
@@ -306,7 +298,7 @@ Raw dataset images, raw annotation files, local virtual environments, third-part
 
 ### What the submission ZIP contains
 
-`Group31_Code.zip` is a portable copy of the project code, configuration files, split manifests, recorded histories, evaluation results, available figures and reproducibility notes. The final submission bundle also provides the report PDF, its complete LaTeX source and figures, and the individual-video speaking script. The actual recorded video must be created and submitted separately by the student.
+`Group31_Code.zip` is a portable copy of the project code, configuration files, split manifests, recorded histories, evaluation results, available figures and reproducibility notes. The separately prepared academic submission bundle also provides the report PDF, its complete LaTeX source and figures, and the individual-video speaking script; those deliverables are not in the current public checkout. The actual recorded video must be created and submitted separately by the student.
 
 The code ZIP excludes the raw BDD100K JPEG images, original per-image annotation JSON files, model checkpoint binaries, the Python virtual environment, `.git` history and third-party course material. It also excludes Git LFS pointer files so that a small text pointer cannot be mistaken for a usable checkpoint. The [checkpoint manifest](docs/reproducibility/checkpoint_manifest.json) records the exact SHA-256 identities and expected sizes of the four selected checkpoints, totalling 1,321,718,992 bytes (about 1.32 GB).
 
@@ -471,4 +463,4 @@ This README documents the recorded project experiments associated with commit [3
 
 ## 11. Prespecified follow-up study (not yet measured)
 
-The six remaining experimental limitations are addressed by a separate [follow-up protocol](docs/reproducibility/extended_study.md), [training/evaluation runner](src/extended_study.py), [target/error diagnostics](src/extension_diagnostics.py), and [complete extended LaTeX source](report/main_extended.tex). The original PDF and recorded results remain unchanged. The extension requires the raw dataset and CUDA; no new model results are claimed. Follow the protocol to obtain genuine measurements before using any supplemental results. New runs are isolated under outputs/extended_study/ and are excluded from Git.
+The six remaining experimental limitations are addressed by a separate [follow-up protocol](docs/reproducibility/extended_study.md), [training/evaluation runner](src/extended_study.py), and [target/error diagnostics](src/extension_diagnostics.py). The original recorded results remain unchanged. The extension requires the raw dataset and CUDA; no new model results are claimed. Follow the protocol to obtain genuine measurements before using any supplemental results. New runs are isolated under outputs/extended_study/ and are excluded from Git.
