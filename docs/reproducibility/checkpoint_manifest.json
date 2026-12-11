@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "repository": "https://github.com/MehdiSamanipour/Deep_Learning",
+  "source_snapshot_commit": "678457441e9648a5b868ef3c202ec059dab511e7",
+  "description": "Selected model checkpoint identities read from the recorded Git LFS pointers. The binaries are excluded from Group31_Code.zip. Their payloads were not downloaded or evaluated in this audit.",
+  "total_selected_size_bytes": 1321718992,
+  "selected_checkpoints": [
+    {
+      "experiment": "baseline_daytime",
+      "path": "outputs/experiments/baseline_daytime/best_night_map.pth",
+      "sha256": "fe8deda38826cbb0403d81265251657fb7f37bd8bd2bd3eca66860767410c566",
+      "size_bytes": 330429716
+    },
+    {
+      "experiment": "simple_lowlight",
+      "path": "outputs/experiments/simple_lowlight/best_night_map.pth",
+      "sha256": "65c61fb64b48c3d05cea0c892dbf192b3aa135260e870b91fed868bf8b8ae6a3",
+      "size_bytes": 330429716
+    },
+    {
+      "experiment": "realistic_lowlight",
+      "path": "outputs/experiments/realistic_lowlight/best_night_map.pth",
+      "sha256": "b5b1ae76cf06af49cb2743aea750a1a9f647170ffda4024ab6c453b6ca90190d",
+      "size_bytes": 330429780
+    },
+    {
+      "experiment": "real_day_night",
+      "path": "outputs/experiments/real_day_night/best_night_map.pth",
+      "sha256": "6a804e2f9a3fab29c008f97f41b119d7bd638a6a987bc73bc23f9728ed3af901",
+      "size_bytes": 330429780
+    }
+  ]
+}

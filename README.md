@@ -1,8 +1,20 @@
 # Can Synthetic Low-Light Augmentation Improve Night-Time Object Detection?
 
-**An equal-budget study on BDD100K — Deep Learning, Aarhus University, Group 31**
+**A study with matched image and epoch budgets on BDD100K — Deep Learning, Aarhus University, Group 31**
 
 Mehdi Samanipour · Koorosh Moaveninejad · Awaz Khalil · Helan Osman
+
+## Final deliverables
+
+The revised [report PDF](report/Group31_Deep_Learning.pdf), [complete LaTeX source](report/main.tex), [English individual-video script](video/Individual_Discussion_Video.md) and [video reading copy](video/Individual_Discussion_Video.pdf) are included in this repository. The report retains three body pages plus references; the spoken video text contains 1,297 written words, approximately ten minutes with natural pauses. The [source audit](docs/reproducibility/course_source_audit.md) identifies the supplied lecture and textbook sections used in the report.
+
+To rebuild the delivery archives from this full checkout after compiling the report and video reading copy:
+
+```powershell
+python scripts/export_submission.py --output-dir ../Group31_Delivery
+```
+
+The [Windows synchronization script](scripts/Sync_Local_Project.ps1) updates an existing `main` checkout by fast-forward and preserves local changes in a stash for review. It does not automatically reapply the previous changes. See [final review notes](docs/reproducibility/final_review.md) for what was actually checked.
 
 Department of Electrical and Computer Engineering, Aarhus University, Denmark  
 December 2026
@@ -13,7 +25,7 @@ To what extent can synthetic low-light augmentation reduce the day-to-night doma
 
 A detector trained on daytime images may generalize poorly to night-time driving scenes because the appearance of objects and backgrounds changes with illumination, contrast, sensor noise and artificial lighting. Our study tests whether photometric transformations of daytime images can provide useful night-time training information without acquiring additional labelled night images.
 
-The contribution is an **equal-budget comparison** of two synthetic low-light strategies, a daytime-only baseline, and a real day/night reference. We hold the detector architecture, initialization procedure, training-set size, maximum number of epochs and evaluation protocol fixed. We do not propose a new detector architecture.
+The contribution is a **comparison with matched image and maximum-epoch budgets** of two synthetic low-light strategies, a daytime-only baseline, and a real day/night reference. We hold the detector architecture, initialization procedure, training-set size, maximum number of epochs and evaluation protocol fixed. Matching the number of images does not match the number of annotations or the scene and class distributions. We do not propose a new detector architecture.
 
 **Main finding:** Neither synthetic augmentation strategy improved aggregate final-night mAP over the daytime baseline under the tested settings. Including real night images improved final-night mAP from **15.99% to 19.73%**. The result is informative even though the original augmentation hypothesis was not supported.
 
@@ -49,6 +61,21 @@ The training and development subsets come from the official training partition. 
 | D | [real_day_night.yaml](configs/real_day_night.yaml) | 16,560 real daytime + 16,560 real night | 33,120 |
 
 Experiment D is a real-night supervision reference, not a theoretically guaranteed upper bound. Its balanced subset is sampled without replacement from the two training pools by [create_real_day_night_manifest.py](src/create_real_day_night_manifest.py).
+
+### Annotation-count limitation
+
+Summing the `num_objects` column in the two training manifests gives the following counts. A, B and C use the same daytime manifest; the synthetic transforms change appearance while retaining its annotations.
+
+| Training manifest | Images | Manifest-level bounding-box annotations | Mean annotations per image |
+|---|---:|---:|---:|
+| Daytime, used by A–C | 33,120 | 658,455 | 19.88 |
+| Real day/night, used by D | 33,120 | 599,957 | 18.11 |
+
+D contains **58,498 fewer manifest-level annotations**, or **8.88% fewer** relative to the daytime manifest. These counts describe the available annotation entries for one pass through each manifest; they are not new independent annotations in each epoch.
+
+The distinction between manifest entries and training targets matters here. In [analyze_bdd100k.py](src/analyze_bdd100k.py), `num_objects` counts objects with a `box2d` entry. The [dataset loader](src/dataset.py) then filters categories, clips coordinates to the image boundaries and discards boxes with non-positive width or height. The totals above are therefore **counts before those loader filters**, rather than a verified count of the final valid targets. The original annotation JSON files and image dimensions would be needed to establish the latter.
+
+The higher final-night score for D is observed despite its smaller raw annotation count. However, the comparison does not isolate a causal effect of night-time appearance: object density, class frequencies and scene composition also change when half of the daytime images are replaced. Our controlled budget is the number of images and maximum epochs, not the number of labelled objects. The count calculation and its limits are documented in the [annotation audit](docs/reproducibility/annotation_audit.md).
 
 ## 3. Network and transfer learning
 
@@ -252,7 +279,7 @@ Important limitations:
 - Each configuration has one recorded training run with seed 42. No multi-seed confidence intervals or statistical significance tests are available.
 - The brightness/gamma distributions and additional effects differ between B and C. An ablation with matched illumination severity is needed to isolate noise, blur, colour or glare.
 - Augmentation intensity and application probability are not optimized independently; five epochs may be insufficient for some variants.
-- A–C contain the same daytime images, but D replaces half of them with night-time images. Matching image counts does not match class frequencies, object counts or scene distributions.
+- A–C contain the same daytime images, but D replaces half of them with night-time images. The manifests contain 658,455 bounding-box annotation entries for A–C and 599,957 for D, before loader filtering. Matching image counts does not match annotation counts, class frequencies or scene distributions.
 - BDD100K class imbalance, small objects and annotation quality can influence class-wise performance.
 - COCO pretraining is common to all variants; the baseline is daytime-only during BDD100K fine-tuning, not necessarily throughout all pretraining.
 - Final evaluation is on BDD100K night scenes, not an independent driving dataset or a real-time safety validation.
@@ -272,9 +299,36 @@ outputs/final_test/        Final-night evaluation results
 outputs/figures/           Original generated figures
 results/                   Convenient copies of recorded results and figures
 requirements-lock.txt      Recorded Python dependency versions
+docs/reproducibility/      Annotation audit, recorded-file checks and checkpoint identities
 ```
 
 Raw dataset images, raw annotation files, local virtual environments, third-party checkout directories and temporary archives are excluded from Git. Model checkpoints are tracked using Git LFS.
+
+### What the submission ZIP contains
+
+`Group31_Code.zip` is a portable copy of the project code, configuration files, split manifests, recorded histories, evaluation results, available figures and reproducibility notes. The final submission bundle also provides the report PDF, its complete LaTeX source and figures, and the individual-video speaking script. The actual recorded video must be created and submitted separately by the student.
+
+The code ZIP excludes the raw BDD100K JPEG images, original per-image annotation JSON files, model checkpoint binaries, the Python virtual environment, `.git` history and third-party course material. It also excludes Git LFS pointer files so that a small text pointer cannot be mistaken for a usable checkpoint. The [checkpoint manifest](docs/reproducibility/checkpoint_manifest.json) records the exact SHA-256 identities and expected sizes of the four selected checkpoints, totalling 1,321,718,992 bytes (about 1.32 GB).
+
+| Task | Possible from the code ZIP alone? | Additional requirements |
+|---|---|---|
+| Inspect code, configs, counts and stored results | Yes | A text editor; Python for the audit below |
+| Check manifest totals, image-identifier separation and saved metric consistency | Yes | Python standard library only |
+| Regenerate plots from stored histories and final metrics | Yes | Plotting dependencies such as NumPy, pandas and Matplotlib |
+| Compile the report | From the report source and supplied figures | A LaTeX installation or Overleaf |
+| Regenerate annotated daytime/night-time or augmentation image examples | No | The original BDD100K images and JSON labels |
+| Repeat final model evaluation | No | Raw dataset files, four real checkpoint binaries and the compatible evaluation environment |
+| Retrain the experiments | No | Raw dataset files, COCO initialization weights and the compatible training environment |
+
+The included result files let a reader inspect and recalculate the reported comparisons. They do not independently reproduce the model predictions. Repeating training or evaluation requires the omitted assets and may also depend on software versions, hardware and stochastic execution.
+
+To audit the files included in the ZIP without PyTorch, CUDA or the raw dataset:
+
+```powershell
+python src/audit_submission.py
+```
+
+The script writes [submission_audit.json](docs/reproducibility/submission_audit.json), checks the reported annotation totals and selected epochs, and compares the saved final metrics with the summary CSV. A passed audit means that these recorded files agree; it does not mean that training or inference was rerun. It also checks overlap by `(split, name)` identifier, which does not establish independence of scene content.
 
 ### Environment setup (Windows PowerShell)
 
@@ -361,14 +415,15 @@ An optional --smoke-test flag checks the first 100 batches without full developm
 
 ### Evaluate the existing selected checkpoints
 
-If you want to reproduce evaluation without training again, download only the four selected checkpoints using LFS:
+If you want to reproduce evaluation without training again, download only the four selected checkpoints using LFS **inside a real Git checkout**. An extracted code ZIP does not contain `.git`, so `git lfs pull` cannot run in that folder on its own. Use the clone instructions above, or use your existing project checkout with the same repository remote.
 
 ```powershell
 git lfs pull --include="outputs/experiments/*/best_night_map.pth"
 git lfs ls-files
+python src/audit_submission.py --check-checkpoints
 ```
 
-Ensure all four files contain real model checkpoint data rather than text LFS pointers. The selected checkpoints contain model and training state; use only trusted checkpoint files. LFS download availability and quotas depend on repository access and hosting conditions.
+The optional checkpoint audit verifies each binary's expected size and SHA-256 against the saved checkpoint manifest; it rejects missing files and LFS pointers. These identities were read from the repository's LFS metadata. The checkpoint payloads were not downloaded or evaluated during the submission-file audit. LFS download availability and quotas depend on repository access and hosting conditions.
 
 After the dataset and final-test manifest are available:
 
@@ -380,10 +435,21 @@ This script loads the four selected checkpoints from their original paths and wr
 
 ### Generate the original figures
 
+The plots based only on recorded numeric results can be regenerated without the raw images or checkpoints:
+
+```powershell
+python src/plot_baseline_results.py
+python src/plot_experiment_comparison.py
+python src/plot_course_metrics.py
+```
+
+The course-metric figures use `mAP@0.50` (the recorded AP50 values). Their marked checkpoints remain the original epochs selected using night-development `mAP@0.50:0.95`; the AP50 plots do not define a different selection rule.
+
+The following two image-example scripts additionally require the raw dataset and valid manifest paths:
+
 ```powershell
 python src/visualize_day_night.py
 python src/visualize_augmentations.py
-python src/plot_baseline_results.py
 ```
 
 The augmentation illustration script fixes Python's random seed but does not explicitly fix the PyTorch noise RNG; a newly generated noise realization may therefore differ from the committed illustration.
@@ -401,4 +467,4 @@ The augmentation illustration script fixes Python's random seed but does not exp
 
 ## 10. Documentation and result provenance
 
-This README documents the recorded project experiments associated with commit [393b20b](https://github.com/MehdiSamanipour/Deep_Learning/commit/393b20b875d5360dfe64eab44edf875cca0f9a18). The documentation update does not retrain the models or modify the original experimental outputs. Raw datasets and third-party material remain subject to their own terms. The repository is an academic research project, not a production or safety-certified driving system.
+This README documents the recorded project experiments associated with commit [393b20b](https://github.com/MehdiSamanipour/Deep_Learning/commit/393b20b875d5360dfe64eab44edf875cca0f9a18). The final submission review started from repository snapshot [6784574](https://github.com/MehdiSamanipour/Deep_Learning/commit/678457441e9648a5b868ef3c202ec059dab511e7). The documentation and recorded-file audit do not retrain the models, run inference or modify the original experimental outputs. Raw datasets and third-party material remain subject to their own terms. The repository is an academic research project, not a production or safety-certified driving system.

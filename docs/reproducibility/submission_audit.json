@@ -1,0 +1,211 @@
+{
+  "schema_version": 1,
+  "status": "passed",
+  "scope": "Recorded manifest/result consistency only; no model training or inference.",
+  "annotation_comparison": {
+    "daytime_annotations": 658455,
+    "mixed_annotations": 599957,
+    "mixed_minus_daytime_annotations": -58498,
+    "mixed_fewer_percent_relative_to_daytime": 8.884130274658101,
+    "count_definition": "Manifest num_objects counts objects with box2d before dataset-loader filtering.",
+    "valid_training_target_totals": "Not established without the raw JSON annotations and image dimensions."
+  },
+  "manifests": {
+    "dawn_dusk_train": {
+      "path": "outputs/metrics/dawn_dusk_train.csv",
+      "sha256": "41fd8d874d1c2a37e3ddac62eae9375ce8510af87fd335f2603a3865a2213e6d",
+      "images": 5033,
+      "manifest_box2d_annotations": 96882,
+      "mean_annotations_per_image": 19.249354261871648,
+      "timeofday": {
+        "dawn/dusk": 5033
+      },
+      "duplicate_image_identifiers": 0
+    },
+    "daytime_dev": {
+      "path": "outputs/metrics/daytime_dev.csv",
+      "sha256": "ba760f99b2526aff12a9b31e6308aa36c57053cc0964a25ba93049861d920703",
+      "images": 3680,
+      "manifest_box2d_annotations": 72993,
+      "mean_annotations_per_image": 19.835054347826087,
+      "timeofday": {
+        "daytime": 3680
+      },
+      "duplicate_image_identifiers": 0
+    },
+    "daytime_train": {
+      "path": "outputs/metrics/daytime_train.csv",
+      "sha256": "fc5fa7991f44198939a6d283f814dfecab43bc0955d8dea13d4c5f519f9b4d3f",
+      "images": 33120,
+      "manifest_box2d_annotations": 658455,
+      "mean_annotations_per_image": 19.88088768115942,
+      "timeofday": {
+        "daytime": 33120
+      },
+      "duplicate_image_identifiers": 0
+    },
+    "night_dev": {
+      "path": "outputs/metrics/night_dev.csv",
+      "sha256": "f36a31cd20ad110f95443f2223913c779da825810bb2033b46116441a8890d5c",
+      "images": 2802,
+      "manifest_box2d_annotations": 45912,
+      "mean_annotations_per_image": 16.385438972162742,
+      "timeofday": {
+        "night": 2802
+      },
+      "duplicate_image_identifiers": 0
+    },
+    "night_train": {
+      "path": "outputs/metrics/night_train.csv",
+      "sha256": "5e2b59a6215dfb5009ee140d33d596ed07406b1276c90bdfdf268b182157ad61",
+      "images": 25226,
+      "manifest_box2d_annotations": 413050,
+      "mean_annotations_per_image": 16.37397922778086,
+      "timeofday": {
+        "night": 25226
+      },
+      "duplicate_image_identifiers": 0
+    },
+    "official_val_dawn_dusk": {
+      "path": "outputs/metrics/official_val_dawn_dusk.csv",
+      "sha256": "cdce8dedf67ef428f178f1e991662de32ec40383bb5fe03fa259a2d37e8a7fe8",
+      "images": 778,
+      "manifest_box2d_annotations": 14967,
+      "mean_annotations_per_image": 19.237789203084834,
+      "timeofday": {
+        "dawn/dusk": 778
+      },
+      "duplicate_image_identifiers": 0
+    },
+    "official_val_daytime": {
+      "path": "outputs/metrics/official_val_daytime.csv",
+      "sha256": "efb18c6c2d057a8a97ca993c8c67ab591bc5e78fabc140d1006e00bf8590e29b",
+      "images": 5258,
+      "manifest_box2d_annotations": 105417,
+      "mean_annotations_per_image": 20.048877900342337,
+      "timeofday": {
+        "daytime": 5258
+      },
+      "duplicate_image_identifiers": 0
+    },
+    "official_val_night_FINAL_TEST": {
+      "path": "outputs/metrics/official_val_night_FINAL_TEST.csv",
+      "sha256": "77d99f85476b15a7ef442e355482543b4b114880972de6a4aed5092ce6c75879",
+      "images": 3929,
+      "manifest_box2d_annotations": 64973,
+      "mean_annotations_per_image": 16.536777806057522,
+      "timeofday": {
+        "night": 3929
+      },
+      "duplicate_image_identifiers": 0
+    },
+    "real_day_night_train": {
+      "path": "outputs/metrics/real_day_night_train.csv",
+      "sha256": "b0bd5fa463dea3b36a98602f5140a466a5c6f57edbc0e8c0dd2336fb6b32c421",
+      "images": 33120,
+      "manifest_box2d_annotations": 599957,
+      "mean_annotations_per_image": 18.114643719806764,
+      "timeofday": {
+        "daytime": 16560,
+        "night": 16560
+      },
+      "duplicate_image_identifiers": 0
+    }
+  },
+  "image_identifier_overlap_checks": [
+    {
+      "first": "daytime_train",
+      "second": "daytime_dev",
+      "shared_identifiers": 0
+    },
+    {
+      "first": "night_train",
+      "second": "night_dev",
+      "shared_identifiers": 0
+    },
+    {
+      "first": "real_day_night_train",
+      "second": "daytime_dev",
+      "shared_identifiers": 0
+    },
+    {
+      "first": "real_day_night_train",
+      "second": "night_dev",
+      "shared_identifiers": 0
+    },
+    {
+      "first": "daytime_train",
+      "second": "official_val_night_FINAL_TEST",
+      "shared_identifiers": 0
+    },
+    {
+      "first": "night_train",
+      "second": "official_val_night_FINAL_TEST",
+      "shared_identifiers": 0
+    },
+    {
+      "first": "real_day_night_train",
+      "second": "official_val_night_FINAL_TEST",
+      "shared_identifiers": 0
+    },
+    {
+      "first": "daytime_dev",
+      "second": "official_val_night_FINAL_TEST",
+      "shared_identifiers": 0
+    },
+    {
+      "first": "night_dev",
+      "second": "official_val_night_FINAL_TEST",
+      "shared_identifiers": 0
+    }
+  ],
+  "experiments": {
+    "baseline_daytime": {
+      "selected_epoch": 1,
+      "selection_metric": "night-development mAP at IoU 0.50:0.95",
+      "night_dev_map_50_95": 0.16229110956192017,
+      "final_night_map_50_95": 0.15985582768917084,
+      "final_night_map_50": 0.3346419930458069,
+      "final_night_images": 3929,
+      "history_sha256": "e7449ac93615525567a4565b463f3e5300f0a5577075b515aaf607fb3b63f8d2",
+      "final_json_sha256": "8d089597545988b8d0db09f68c900227164af8985c2d79478435abed4a2467ba"
+    },
+    "simple_lowlight": {
+      "selected_epoch": 5,
+      "selection_metric": "night-development mAP at IoU 0.50:0.95",
+      "night_dev_map_50_95": 0.15828989446163177,
+      "final_night_map_50_95": 0.15258540213108063,
+      "final_night_map_50": 0.32576966285705566,
+      "final_night_images": 3929,
+      "history_sha256": "0db5a0809a6ec52df8b72d94ac0eda98138866c87661dfa95d842e837675185f",
+      "final_json_sha256": "e7382ba898c3a6be0843cf290d360d9de827b7656563e81190c3b67327a89e20"
+    },
+    "realistic_lowlight": {
+      "selected_epoch": 3,
+      "selection_metric": "night-development mAP at IoU 0.50:0.95",
+      "night_dev_map_50_95": 0.1487453728914261,
+      "final_night_map_50_95": 0.14064720273017883,
+      "final_night_map_50": 0.29696011543273926,
+      "final_night_images": 3929,
+      "history_sha256": "90e20cdf12721dc44a4cea2436330042f0985d3e93e802b895eb5957b7e1ec5f",
+      "final_json_sha256": "1ff101ba7a7544b3ddd7206b8dfbba3210ffb575d811cb641fef4e352e060170"
+    },
+    "real_day_night": {
+      "selected_epoch": 4,
+      "selection_metric": "night-development mAP at IoU 0.50:0.95",
+      "night_dev_map_50_95": 0.19483120739459991,
+      "final_night_map_50_95": 0.19734948873519897,
+      "final_night_map_50": 0.4128582775592804,
+      "final_night_images": 3929,
+      "history_sha256": "9edc216f333311ae1b1b04e79147821e1c08136454ddfebc045c32d98130eb81",
+      "final_json_sha256": "d5d49b32cb66f3bd566325894714eea06e7fb2c9a2ea3d4640318554fcbde30d"
+    }
+  },
+  "checkpoint_binary_verification": "not_requested",
+  "limitations": [
+    "Manifest counts are before class filtering, clipping and invalid-box rejection.",
+    "No raw-image or raw-annotation content was audited.",
+    "No shared image identifiers does not establish independence of scene content.",
+    "Consistency of saved metrics does not independently reproduce model predictions."
+  ]
+}
