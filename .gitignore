@@ -42,3 +42,7 @@ Thumbs.db
 *.out
 *.synctex.gz
 *.toc
+
+# Local follow-up outputs (including large new checkpoints)
+outputs/extended_study/
+report/extended_results.tex

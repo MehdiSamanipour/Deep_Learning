@@ -468,3 +468,7 @@ The augmentation illustration script fixes Python's random seed but does not exp
 ## 10. Documentation and result provenance
 
 This README documents the recorded project experiments associated with commit [393b20b](https://github.com/MehdiSamanipour/Deep_Learning/commit/393b20b875d5360dfe64eab44edf875cca0f9a18). The final submission review started from repository snapshot [6784574](https://github.com/MehdiSamanipour/Deep_Learning/commit/678457441e9648a5b868ef3c202ec059dab511e7). The documentation and recorded-file audit do not retrain the models, run inference or modify the original experimental outputs. Raw datasets and third-party material remain subject to their own terms. The repository is an academic research project, not a production or safety-certified driving system.
+
+## 11. Prespecified follow-up study (not yet measured)
+
+The six remaining experimental limitations are addressed by a separate [follow-up protocol](docs/reproducibility/extended_study.md), [training/evaluation runner](src/extended_study.py), [target/error diagnostics](src/extension_diagnostics.py), and [complete extended LaTeX source](report/main_extended.tex). The original PDF and recorded results remain unchanged. The extension requires the raw dataset and CUDA; no new model results are claimed. Follow the protocol to obtain genuine measurements before using any supplemental results. New runs are isolated under outputs/extended_study/ and are excluded from Git.

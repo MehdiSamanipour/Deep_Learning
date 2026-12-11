@@ -413,6 +413,7 @@ def main():
         num_classes=int(config["model"]["num_classes"]),
         min_size=int(config["model"]["min_size"]),
         max_size=int(config["model"]["max_size"]),
+        architecture=config["model"].get("architecture", "resnet50_fpn"),
     )
 
     model.roi_heads.score_thresh = float(

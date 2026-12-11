@@ -242,6 +242,12 @@ class RealisticLowLightAugmentation:
         return image, target
 
 
+class CompositeWithoutNoise(RealisticLowLightAugmentation):
+    """Leave-one-component-out control with unchanged C intensity ranges."""
+    def _apply_noise(self, image):
+        return image
+
+
 def build_training_transform(
     augmentation_name,
 ):
@@ -253,6 +259,15 @@ def build_training_transform(
 
     if augmentation_name == "realistic_lowlight":
         return RealisticLowLightAugmentation()
+
+    if augmentation_name == "composite_without_noise":
+        return CompositeWithoutNoise()
+
+    if augmentation_name == "composite_without_blur":
+        return RealisticLowLightAugmentation(blur_probability=0.0)
+
+    if augmentation_name == "composite_without_glare":
+        return RealisticLowLightAugmentation(glare_probability=0.0)
 
     raise ValueError(
         f"Unknown augmentation: {augmentation_name}"
