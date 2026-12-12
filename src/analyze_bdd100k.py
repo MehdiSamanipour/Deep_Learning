@@ -6,6 +6,7 @@ from pathlib import Path
 import pandas as pd
 
 
+# Use a fixed seed to make the training/development split repeatable.
 SEED = 42
 DEV_RATIO = 0.10
 
@@ -29,6 +30,7 @@ def get_image_path(split, annotation):
     return IMAGE_ROOT / split / image_name
 
 
+# Count box annotations before dataset-loader category and invalid-box filtering.
 def extract_objects(annotation):
     objects = []
 
@@ -52,9 +54,11 @@ def extract_objects(annotation):
     return objects
 
 
+# Inspect time-of-day, weather, scenes, object categories and missing images.
 def inspect_split(split):
     label_dir = LABEL_ROOT / split
 
+    # Sort annotation paths so sampling starts from a consistent order.
     json_files = sorted(label_dir.glob("*.json"))
 
     rows = []
@@ -82,6 +86,7 @@ def inspect_split(split):
 
         image_path = get_image_path(split, annotation)
 
+        # Record missing image files for inspection before training.
         if not image_path.exists():
             missing_images.append(str(image_path))
 
@@ -139,6 +144,7 @@ def inspect_split(split):
     return dataframe, missing_images
 
 
+# Shuffle a time-of-day subset with the fixed seed, then reserve development samples.
 def deterministic_split(dataframe, dev_ratio=0.10):
     rng = random.Random(SEED)
 
@@ -156,6 +162,7 @@ def deterministic_split(dataframe, dev_ratio=0.10):
     return train_df, dev_df
 
 
+# Write image identifiers and metadata for subsequent training and evaluation.
 def save_manifest(dataframe, filename):
     path = OUTPUT_DIR / filename
     dataframe.to_csv(path, index=False)

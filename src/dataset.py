@@ -8,6 +8,7 @@ from torch.utils.data import Dataset
 from torchvision.transforms import functional as F
 
 
+# Class 0 is background; the remaining IDs represent the ten BDD100K categories.
 CLASSES = [
     "__background__",
     "person",
@@ -46,6 +47,7 @@ class BDD100KDetectionDataset(Dataset):
 
         self.samples = pd.read_csv(self.manifest_path)
 
+        # Validate the manifest fields needed to identify each image and annotation.
         required_columns = {
             "split",
             "name",
@@ -62,6 +64,7 @@ class BDD100KDetectionDataset(Dataset):
     def __len__(self):
         return len(self.samples)
 
+    # Read the legacy per-image JSON annotation from the configured data root.
     def _load_annotation(self, split, name):
         annotation_path = (
             self.data_root
@@ -78,6 +81,7 @@ class BDD100KDetectionDataset(Dataset):
         ) as file:
             return json.load(file)
 
+    # Load the matching image as RGB using its split and image identifier.
     def _load_image(self, split, name):
         image_path = (
             self.data_root
@@ -106,9 +110,11 @@ class BDD100KDetectionDataset(Dataset):
                 category = obj.get("category")
                 box = obj.get("box2d")
 
+                # Ignore categories outside the configured class mapping.
                 if category not in CLASS_TO_ID:
                     continue
 
+                # Skip objects that have no bounding-box annotation.
                 if box is None:
                     continue
 
@@ -117,11 +123,13 @@ class BDD100KDetectionDataset(Dataset):
                 x2 = float(box["x2"])
                 y2 = float(box["y2"])
 
+                # Clip all four box coordinates to the valid image boundaries.
                 x1 = max(0.0, min(x1, image_width))
                 y1 = max(0.0, min(y1, image_height))
                 x2 = max(0.0, min(x2, image_width))
                 y2 = max(0.0, min(y2, image_height))
 
+                # Discard boxes with zero or negative width or height.
                 if x2 <= x1 or y2 <= y1:
                     continue
 
@@ -130,9 +138,11 @@ class BDD100KDetectionDataset(Dataset):
                 areas.append((x2 - x1) * (y2 - y1))
 
                 obj_attributes = obj.get("attributes", {})
+                # Carry the crowd flag into the detection target for evaluation.
                 crowd_value = int(bool(obj_attributes.get("crowd", False)))
                 iscrowd.append(crowd_value)
 
+        # Create correctly shaped tensors, including empty targets when no valid boxes remain.
         if boxes:
             boxes_tensor = torch.tensor(
                 boxes,
@@ -199,6 +209,7 @@ class BDD100KDetectionDataset(Dataset):
             index,
         )
 
+        # Apply augmentation when configured; otherwise only convert RGB values to a tensor.
         if self.transform is not None:
             image, target = self.transform(image, target)
         else:
@@ -207,6 +218,7 @@ class BDD100KDetectionDataset(Dataset):
         return image, target
 
 
+# Keep samples as lists because images can contain different numbers of objects.
 def detection_collate_fn(batch):
     images, targets = zip(*batch)
     return list(images), list(targets)

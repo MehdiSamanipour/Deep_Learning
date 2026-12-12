@@ -24,6 +24,7 @@ DATA_ROOT = (
     / "bdd100k"
 )
 
+# Use the held-out night subset of the official validation partition as the final test.
 FINAL_TEST_MANIFEST = (
     PROJECT_ROOT
     / "outputs"
@@ -37,6 +38,7 @@ OUTPUT_DIR = (
     / "final_test"
 )
 
+# Compare the four checkpoints previously selected by nighttime development mAP.
 EXPERIMENTS = {
     "baseline_daytime": (
         PROJECT_ROOT
@@ -70,9 +72,11 @@ EXPERIMENTS = {
 
 BATCH_SIZE = 4
 NUM_WORKERS = 2
+# Keep low-confidence predictions for precision-recall ranking.
 SCORE_THRESHOLD = 0.001
 
 
+# Use the same unaugmented images in the same order for every selected model.
 def build_final_test_loader():
     dataset = BDD100KDetectionDataset(
         manifest_path=FINAL_TEST_MANIFEST,
@@ -99,6 +103,7 @@ def load_selected_model(
     checkpoint_path,
     device,
 ):
+    # Load the trained weights and saved configuration from the selected checkpoint.
     checkpoint = torch.load(
         checkpoint_path,
         map_location="cpu",
@@ -115,6 +120,7 @@ def load_selected_model(
         {},
     )
 
+    # Reconstruct the original ResNet-50 detector using the saved class and size settings.
     model = build_model(
         num_classes=int(
             model_config.get(
@@ -136,6 +142,7 @@ def load_selected_model(
         ),
     )
 
+    # Restore the trained detector weights before inference.
     model.load_state_dict(
         checkpoint[
             "model_state_dict"
@@ -188,6 +195,7 @@ def save_json(
 
 
 def main():
+    # The main final-evaluation script requires a CUDA-capable GPU.
     if not torch.cuda.is_available():
         raise RuntimeError(
             "CUDA is required."
@@ -280,6 +288,7 @@ def main():
             / f"{experiment_name}.json"
         )
 
+        # Write each model result separately; this replaces an existing result at the same path.
         save_json(
             {
                 "experiment": (
@@ -330,6 +339,7 @@ def main():
         del model
         torch.cuda.empty_cache()
 
+    # Collect the four final-test results into one comparison table.
     summary = pd.DataFrame(
         summary_rows
     )
@@ -360,6 +370,7 @@ def main():
         "final_night_ap75",
         "final_night_ar100",
     ]:
+        # Convert fractional metric values to percentages for console display.
         display_summary[
             column
         ] *= 100.0
