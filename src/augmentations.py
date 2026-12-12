@@ -6,6 +6,7 @@ from PIL import Image, ImageFilter
 from torchvision.transforms import functional as F
 
 
+# Simulate low light through global brightness reduction and gamma correction.
 class SimpleLowLightAugmentation:
     def __init__(
         self,
@@ -18,6 +19,7 @@ class SimpleLowLightAugmentation:
         self.gamma_range = gamma_range
 
     def __call__(self, image, target):
+        # Sample whether to transform this image on this access; otherwise retain the original.
         if random.random() < self.probability:
             brightness_factor = random.uniform(
                 *self.brightness_range
@@ -28,6 +30,7 @@ class SimpleLowLightAugmentation:
                 brightness_factor,
             )
 
+            # Gamma greater than one further reduces mid-tone intensities.
             gamma = random.uniform(
                 *self.gamma_range
             )
@@ -40,9 +43,11 @@ class SimpleLowLightAugmentation:
 
         image = F.to_tensor(image)
 
+        # Photometric changes leave bounding-box coordinates and class labels unchanged.
         return image, target
 
 
+# Combine darkening with noise and optional colour shifts, blur and local glare.
 class RealisticLowLightAugmentation:
     def __init__(
         self,
@@ -62,6 +67,7 @@ class RealisticLowLightAugmentation:
         self.color_shift_probability = color_shift_probability
         self.glare_probability = glare_probability
 
+    # Scale RGB channels separately to vary the colour balance.
     def _apply_color_shift(self, image):
         image_array = np.asarray(
             image,
@@ -99,6 +105,7 @@ class RealisticLowLightAugmentation:
 
         return Image.fromarray(image_array)
 
+    # Add Gaussian noise on the normalised intensity scale, then clip to [0, 1].
     def _apply_noise(self, image):
         tensor = F.to_tensor(image)
 
@@ -118,6 +125,7 @@ class RealisticLowLightAugmentation:
 
         return F.to_pil_image(tensor)
 
+    # Blend a warm Gaussian light source into a randomly selected image region.
     def _apply_glare(self, image):
         image_array = np.asarray(
             image,
@@ -182,6 +190,7 @@ class RealisticLowLightAugmentation:
         return Image.fromarray(image_array)
 
     def __call__(self, image, target):
+        # Sample whether to transform this image on this access; otherwise retain the original.
         if random.random() < self.probability:
             brightness_factor = random.uniform(
                 *self.brightness_range
@@ -192,6 +201,7 @@ class RealisticLowLightAugmentation:
                 brightness_factor,
             )
 
+            # Gamma greater than one further reduces mid-tone intensities.
             gamma = random.uniform(
                 *self.gamma_range
             )
@@ -239,15 +249,19 @@ class RealisticLowLightAugmentation:
 
         image = F.to_tensor(image)
 
+        # Photometric changes leave bounding-box coordinates and class labels unchanged.
         return image, target
 
 
+# Omit noise for a separate follow-up ablation; retain the other settings.
 class CompositeWithoutNoise(RealisticLowLightAugmentation):
     """Leave-one-component-out control with unchanged C intensity ranges."""
+    # Add Gaussian noise on the normalised intensity scale, then clip to [0, 1].
     def _apply_noise(self, image):
         return image
 
 
+# Select the augmentation policy named in the training configuration.
 def build_training_transform(
     augmentation_name,
 ):

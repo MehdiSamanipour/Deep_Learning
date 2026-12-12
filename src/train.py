@@ -25,6 +25,7 @@ from model import build_model
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
+# Resolve relative paths from the project root.
 def resolve_path(path_value):
     path = Path(path_value)
 
@@ -34,6 +35,7 @@ def resolve_path(path_value):
     return PROJECT_ROOT / path
 
 
+# Read the experiment settings from the YAML configuration.
 def load_config(config_path):
     with open(
         config_path,
@@ -43,6 +45,7 @@ def load_config(config_path):
         return yaml.safe_load(file)
 
 
+# Set random seeds for initialization, data ordering and augmentation.
 def set_seed(seed):
     random.seed(seed)
     np.random.seed(seed)
@@ -50,6 +53,7 @@ def set_seed(seed):
     torch.cuda.manual_seed_all(seed)
 
 
+# Build a seeded loader with a collate function for variable object counts.
 def create_loader(
     manifest_path,
     data_root,
@@ -82,6 +86,7 @@ def create_loader(
     return dataset, loader
 
 
+# Move every target tensor to the same device as the model.
 def move_targets_to_device(targets, device):
     return [
         {
@@ -106,6 +111,7 @@ def train_one_epoch(
     amp_enabled,
     max_steps=None,
 ):
+    # Enable training behaviour at the start of the epoch.
     model.train()
 
     running_losses = {}
@@ -133,8 +139,10 @@ def train_one_epoch(
             device,
         )
 
+        # Clear gradients from the previous batch.
         optimizer.zero_grad(set_to_none=True)
 
+        # Use mixed precision during the forward pass when AMP is enabled.
         with torch.amp.autocast(
             device_type="cuda",
             dtype=torch.float16,
@@ -145,16 +153,19 @@ def train_one_epoch(
                 targets,
             )
 
+            # Sum the RPN and detection-head classification and box-regression losses.
             total_loss = sum(
                 loss
                 for loss in loss_dict.values()
             )
 
+        # Stop if the loss is NaN or infinite instead of continuing an invalid run.
         if not torch.isfinite(total_loss).item():
             raise RuntimeError(
                 f"Non-finite loss detected: {total_loss.item()}"
             )
 
+        # Backpropagate the scaled loss; the scaler handles the optimizer update below.
         scaler.scale(total_loss).backward()
         scaler.step(optimizer)
         scaler.update()
@@ -180,9 +191,11 @@ def train_one_epoch(
                 f"Loss: {total_loss.item():.4f}"
             )
 
+        # Stop after the requested number of batches during a smoke test.
         if max_steps is not None and total_steps >= max_steps:
             break
 
+    # Wait for queued GPU operations before reporting the epoch duration.
     torch.cuda.synchronize()
 
     elapsed_seconds = time.perf_counter() - start_time
@@ -210,6 +223,7 @@ def train_one_epoch(
     return average_losses
 
 
+# Save weights, optimizer/scaler states and metadata for evaluation or resuming.
 def save_checkpoint(
     path,
     model,
@@ -231,6 +245,7 @@ def save_checkpoint(
     torch.save(checkpoint, path)
 
 
+# Restore training state; RNG states are not saved, so resuming is not bit-exact.
 def load_checkpoint(
     checkpoint_path,
     model,
@@ -339,6 +354,7 @@ def main():
         config["output"]["directory"]
     )
 
+    # Keep the diagnostic run separate from the full training experiment.
     if args.smoke_test:
         output_dir = (
             output_dir.parent
@@ -350,6 +366,7 @@ def main():
         exist_ok=True,
     )
 
+    # Check for an existing history before starting a new full run.
     history_path = output_dir / "history.csv"
 
     if (
@@ -362,6 +379,7 @@ def main():
             "Use --resume with last.pth or choose a new output directory."
         )
 
+    # Apply the chosen augmentation to training data; development images stay unchanged.
     train_transform = build_training_transform(
         augmentation_name
     )
@@ -409,6 +427,7 @@ def main():
     print()
     print(f"Training samples: {len(train_dataset):,}")
 
+    # Construct the detector using the architecture and image-size settings.
     model = build_model(
         num_classes=int(config["model"]["num_classes"]),
         min_size=int(config["model"]["min_size"]),
@@ -416,12 +435,14 @@ def main():
         architecture=config["model"].get("architecture", "resnet50_fpn"),
     )
 
+    # Retain low-confidence detections for development precision-recall ranking.
     model.roi_heads.score_thresh = float(
         evaluation_config["score_threshold"]
     )
 
     model.to(device)
 
+    # Use the same SGD settings across the four main experiments.
     optimizer = torch.optim.SGD(
         model.parameters(),
         lr=float(training_config["learning_rate"]),
@@ -439,6 +460,7 @@ def main():
     start_epoch = 1
     best_night_map = float("-inf")
 
+    # Resume only when a checkpoint is explicitly supplied.
     if args.resume is not None:
         checkpoint_path = resolve_path(args.resume)
 
@@ -520,6 +542,7 @@ def main():
             )
             break
 
+        # Measure daytime generalisation after the epoch.
         daytime_results = evaluate_detector(
             model=model,
             data_loader=daytime_dev_loader,
@@ -529,6 +552,7 @@ def main():
 
         print_evaluation_results(daytime_results)
 
+        # Use night development data for selection, keeping the final test separate.
         night_results = evaluate_detector(
             model=model,
             data_loader=night_dev_loader,
@@ -555,6 +579,7 @@ def main():
 
         history.append(epoch_metrics)
 
+        # Record the training losses and development metrics for later analysis.
         pd.DataFrame(history).to_csv(
             history_path,
             index=False,
@@ -576,6 +601,7 @@ def main():
 
         current_night_map = night_results["map"]
 
+        # Save a new best checkpoint only when nighttime development mAP improves.
         if current_night_map > best_night_map:
             best_night_map = current_night_map
 
@@ -601,6 +627,7 @@ def main():
                 f"{best_night_map * 100:.2f}%"
             )
 
+        # Also save the latest state so an interrupted experiment can be resumed.
         last_checkpoint = output_dir / "last.pth"
 
         save_checkpoint(

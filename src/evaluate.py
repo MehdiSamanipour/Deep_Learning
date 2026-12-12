@@ -6,6 +6,7 @@ from torchmetrics.detection.mean_ap import MeanAveragePrecision
 from dataset import ID_TO_CLASS
 
 
+# Detach predictions and move them to the CPU for metric calculation.
 def prepare_predictions(predictions):
     prepared = []
 
@@ -21,6 +22,7 @@ def prepare_predictions(predictions):
     return prepared
 
 
+# Provide ground-truth boxes, classes and crowd flags to the metric backend.
 def prepare_targets(targets):
     prepared = []
 
@@ -45,6 +47,7 @@ def tensor_to_float(value):
     return float(value)
 
 
+# Disable gradient tracking throughout evaluation.
 @torch.inference_mode()
 def evaluate_detector(
     model,
@@ -52,8 +55,10 @@ def evaluate_detector(
     device,
     domain_name="evaluation",
 ):
+    # Switch the detector to inference behaviour.
     model.eval()
 
+    # Compute COCO-style box metrics and per-class AP with the faster COCO backend.
     metric = MeanAveragePrecision(
         box_format="xyxy",
         iou_type="bbox",
@@ -88,8 +93,10 @@ def evaluate_detector(
         if use_cuda:
             torch.cuda.synchronize()
 
+        # Time the forward pass after image transfer; exclude loading and metric computation.
         start_time = time.perf_counter()
 
+        # Use mixed-precision inference on CUDA, matching the recorded evaluation setup.
         with torch.amp.autocast(
             device_type=device.type,
             dtype=torch.float16,
@@ -115,6 +122,7 @@ def evaluate_detector(
             targets
         )
 
+        # Accumulate predictions and targets across batches before computing dataset metrics.
         metric.update(
             predictions_cpu,
             targets_cpu,
@@ -127,6 +135,7 @@ def evaluate_detector(
                 f"Processed {num_images:,} images"
             )
 
+    # Calculate metrics only after all evaluation images have been processed.
     results = metric.compute()
 
     output = {
@@ -172,6 +181,7 @@ def evaluate_detector(
         "mar_100_per_class"
     ]
 
+    # Convert class IDs to readable category names for the saved results.
     for class_id, class_ap, class_ar in zip(
         classes,
         map_per_class,
