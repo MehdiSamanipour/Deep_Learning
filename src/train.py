@@ -575,7 +575,8 @@ def main():
         )
 
         current_night_map = night_results["map"]
-
+        
+        # Select the checkpoint using nighttime development mAP.
         if current_night_map > best_night_map:
             best_night_map = current_night_map
 
