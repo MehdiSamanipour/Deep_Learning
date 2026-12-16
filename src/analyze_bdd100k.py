@@ -282,7 +282,7 @@ def main():
     print(f"  Night dev:     {len(night_dev):,}")
 
     print()
-    print("Upper-bound night training pool:")
+    print("Real-night training pool for experiment D:")
     print(f"  Night train:   {len(night_train):,}")
 
     print()

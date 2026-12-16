@@ -1,6 +1,6 @@
 """Count actual loader targets and produce fixed-sample visual diagnostics.
 
-Neither command modifies any original metric, checkpoint, figure or manifest.
+No command modifies any original metric, checkpoint, figure or manifest.
 """
 import argparse
 import random
@@ -15,10 +15,13 @@ def target_audit():
     from dataset import BDD100KDetectionDataset, ID_TO_CLASS
     data = ROOT / "data/bdd100k"
     output = {}
-    for name in ("daytime_train", "real_day_night_train"):
+    expected_counts = {"daytime_train": (33120, 658455), "real_day_night_train": (33120, 599957),
+                       "official_val_night_FINAL_TEST": (3929, 64973)}
+    for name, (images, expected) in expected_counts.items():
         path = ROOT / "outputs/metrics" / f"{name}.csv"
         ds = BDD100KDetectionDataset(path, data, transform=None)
         counts = Counter()
+        noncrowd = Counter()
         raw = valid = crowd = empty = 0
         for i, row in enumerate(ds.samples.itertuples(index=False)):
             annotation = ds._load_annotation(row.split, row.name)
@@ -36,19 +39,57 @@ def target_audit():
             crowd += int(target["iscrowd"].sum().item())
             empty += int(not labels)
             counts.update(ID_TO_CLASS[label] for label in labels)
+            noncrowd.update(ID_TO_CLASS[label] for label, flag in zip(labels, target["iscrowd"].tolist())
+                            if not flag)
             if (i + 1) % 5000 == 0:
                 print(name, i + 1, "/", len(ds), flush=True)
-        if len(ds) != 33120:
-            raise RuntimeError("Training manifest changed")
-        expected = 658455 if name == "daytime_train" else 599957
+        if len(ds) != images:
+            raise RuntimeError(f"Unexpected image count in {name}")
         if raw != expected:
             raise RuntimeError("Raw manifest annotation count changed")
         output[name] = {"images": len(ds), "manifest_sha256": sha(path),
             "raw_manifest_entries": raw, "retained_loader_targets": valid,
+            "noncrowd_class_counts": dict(sorted(noncrowd.items())),
             "crowd_targets": crowd, "images_without_targets": empty,
             "mean_retained_per_image": valid / len(ds), "class_counts": dict(sorted(counts.items()))}
     dump(OUT / "retained_targets.json", output)
     print("Wrote", OUT / "retained_targets.json")
+
+
+def intensity_audit():
+    """Compare mean RGB intensities on fixed training examples, before detector resizing."""
+    import torch
+    from torchvision.transforms.functional import to_tensor
+    from augmentations import SimpleLowLightAugmentation, RealisticLowLightAugmentation
+    from dataset import BDD100KDetectionDataset
+
+    random.seed(42)
+    torch.manual_seed(42)
+    # Force each policy on to inspect transformed examples separately from the 20% bypass.
+    transforms = {"B": SimpleLowLightAugmentation(probability=1.0),
+                  "C": RealisticLowLightAugmentation(probability=1.0)}
+    values = {k: [] for k in ("day", "B", "C", "night")}
+    sample = {}
+    hashes = {}
+    for domain, stem in (("day", "daytime_train"), ("night", "night_train")):
+        path = ROOT / "outputs/metrics" / f"{stem}.csv"
+        hashes[stem] = sha(path)
+        ds = BDD100KDetectionDataset(path, ROOT / "data/bdd100k", transform=None)
+        subset = random.Random(42).sample(range(len(ds)), 256)
+        sample[domain] = []
+        for i in subset:
+            row = ds.samples.iloc[i]
+            sample[domain].append(str(row["name"]))
+            image = ds._load_image(row["split"], row["name"])
+            values[domain].append(float(to_tensor(image).mean()))
+            if domain == "day":
+                for key, transform in transforms.items():
+                    tensor, _ = transform(image.copy(), {})
+                    values[key].append(float(tensor.mean()))
+    dump(OUT / "training_intensity.json", {"values": values, "seed": 42, "forced": True,
+         "images": sample, "manifest_sha256": hashes,
+         "measure": "Mean of all normalized RGB values in each image before detector resizing"})
+    print("Wrote", OUT / "training_intensity.json")
 
 
 def match_boxes(pred, target, confidence=0.50, iou_threshold=0.50):
@@ -94,11 +135,14 @@ def visualize():
             break
     if len(selected) != 8:
         raise RuntimeError("Fewer than eight eligible development images")
+    # Reject LFS pointers and substituted weights before deserialisation.
+    from audit_submission import check_checkpoint_files, read_json
+    check_checkpoint_files(read_json(ROOT / "docs/reproducibility/checkpoint_manifest.json"))
     device = torch.device("cuda")
     predictions = {}
     checkpoint_info = {}
     for name, checkpoint in EXPERIMENTS.items():
-        model, epoch, score = load_selected_model(checkpoint, device)
+        model, epoch, score = load_selected_model(checkpoint, device, expected_name=name)
         checkpoint_info[name] = {"sha256": sha(checkpoint), "epoch": epoch}
         with torch.inference_mode():
             for index, image, target in selected:
@@ -139,12 +183,14 @@ def visualize():
     dump(folder / "audit.json", {"scope": "eight fixed non-crowd night-development images; illustrative only",
         "manifest_sha256": sha(path), "selection_seed": 42, "iou": .50, "confidence": .50,
         "checkpoints": checkpoint_info, "records": records,
+        "figure_hashes": {file.name: sha(file) for file in
+                          (folder / f"night_dev_{idx:04d}.png" for idx, _, _ in selected)},
         "figures": [f"night_dev_{index:04d}.png" for index, _, _ in selected]})
     print("Wrote", folder)
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=("targets", "visualize"))
+    p.add_argument("action", choices=("targets", "visualize", "intensity"))
     action = p.parse_args().action
-    (target_audit if action == "targets" else visualize)()
+    {"targets": target_audit, "visualize": visualize, "intensity": intensity_audit}[action]()

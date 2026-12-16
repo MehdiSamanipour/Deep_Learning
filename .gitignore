@@ -50,3 +50,7 @@ outputs/extended_study/
 /report/
 /scripts/
 /video/
+
+# Local validation and re-evaluation outputs
+/outputs/review/
+/outputs/reevaluation/

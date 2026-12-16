@@ -15,6 +15,7 @@ import torch
 import yaml
 
 from model import build_model
+from experiment_checks import canonical_config
 
 ROOT = Path(__file__).resolve().parent.parent
 ORIGINAL_COMMIT = "393b20b875d5360dfe64eab44edf875cca0f9a18"
@@ -37,26 +38,12 @@ def require(condition, message):
 
 
 def compare_saved_config(name, saved, current):
-    """Allow only the observed Baseline omission of the original default."""
+    """Check historical metadata while preserving the original A and D defaults."""
     if saved == current:
         return "EXACT MATCH"
-
-    if (
-        name == "baseline_daytime"
-        and isinstance(saved, dict)
-        and isinstance(saved.get("data"), dict)
-        and "augmentation" not in saved["data"]
-    ):
-        # Original train.py uses config["data"].get("augmentation", "none").
-        # Original augmentations.py returns None for "none".
-        # Copy only the affected dictionaries; never modify saved metadata.
-        normalized = {
-            **saved,
-            "data": {**saved["data"], "augmentation": "none"},
-        }
-        if normalized == current:
-            return "EQUIVALENT (missing data.augmentation defaults to none)"
-
+    if name in {"baseline_daytime", "real_day_night"}:
+        if canonical_config(saved) == canonical_config(current):
+            return "EQUIVALENT (historical no-augmentation configuration)"
     raise ValueError(f"Saved configuration mismatch: {name}")
 
 

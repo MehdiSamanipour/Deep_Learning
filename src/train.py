@@ -20,6 +20,7 @@ from evaluate import (
     print_evaluation_results,
 )
 from model import build_model
+from experiment_checks import canonical_config, check_resume, check_run
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -42,7 +43,7 @@ def load_config(config_path):
         "r",
         encoding="utf-8",
     ) as file:
-        return yaml.safe_load(file)
+        return canonical_config(yaml.safe_load(file))
 
 
 # Set random seeds for initialization, data ordering and augmentation.
@@ -242,7 +243,10 @@ def save_checkpoint(
         "config": config,
     }
 
-    torch.save(checkpoint, path)
+    # Preserve the previous file if a write is interrupted.
+    temporary = path.with_suffix(".pth.tmp")
+    torch.save(checkpoint, temporary)
+    temporary.replace(path)
 
 
 # Restore training state; RNG states are not saved, so resuming is not bit-exact.
@@ -252,12 +256,17 @@ def load_checkpoint(
     optimizer,
     scaler,
     device,
+    config,
+    history,
 ):
     checkpoint = torch.load(
         checkpoint_path,
         map_location=device,
-        weights_only=False,
+        weights_only=True,
     )
+
+    check_resume(checkpoint["config"], config)
+    check_run(checkpoint, history, config["experiment"]["name"], selected=False)
 
     model.load_state_dict(
         checkpoint["model_state_dict"]
@@ -369,13 +378,9 @@ def main():
     # Check for an existing history before starting a new full run.
     history_path = output_dir / "history.csv"
 
-    if (
-        history_path.exists()
-        and args.resume is None
-        and not args.smoke_test
-    ):
+    if args.resume is None and not args.smoke_test and any(output_dir.iterdir()):
         raise RuntimeError(
-            f"Existing experiment history found at {history_path}. "
+            f"Existing experiment files found at {output_dir}. "
             "Use --resume with last.pth or choose a new output directory."
         )
 
@@ -460,6 +465,7 @@ def main():
     start_epoch = 1
     best_night_map = float("-inf")
 
+    history = []
     # Resume only when a checkpoint is explicitly supplied.
     if args.resume is not None:
         checkpoint_path = resolve_path(args.resume)
@@ -467,21 +473,30 @@ def main():
         print()
         print(f"Resuming from: {checkpoint_path}")
 
+        if args.smoke_test:
+            raise ValueError("Run a fresh smoke test separately from --resume.")
+        if checkpoint_path.resolve() != (output_dir / "last.pth").resolve():
+            raise ValueError("Use the last.pth in this run's configured output directory.")
+        if not history_path.is_file():
+            raise ValueError("Restoring a full run requires its matching history.csv.")
+        history = pd.read_csv(history_path).to_dict(orient="records")
+        # A previous best may never be beaten after resuming. Verify it first.
+        previous_best = torch.load(output_dir / "best_night_map.pth",
+                                   map_location="cpu", weights_only=True)
+        check_resume(previous_best["config"], config)
+        check_run(previous_best, history, experiment_name, selected=True)
+        del previous_best
         start_epoch, best_night_map = load_checkpoint(
             checkpoint_path,
             model,
             optimizer,
             scaler,
             device,
+            config,
+            history,
         )
 
         print(f"Resume epoch: {start_epoch}")
-
-    history = []
-
-    if history_path.exists() and not args.smoke_test:
-        existing_history = pd.read_csv(history_path)
-        history = existing_history.to_dict(orient="records")
 
     total_epochs = int(training_config["epochs"])
 
@@ -580,10 +595,9 @@ def main():
         history.append(epoch_metrics)
 
         # Record the training losses and development metrics for later analysis.
-        pd.DataFrame(history).to_csv(
-            history_path,
-            index=False,
-        )
+        temporary = history_path.with_suffix(".csv.tmp")
+        pd.DataFrame(history).to_csv(temporary, index=False)
+        temporary.replace(history_path)
 
         evaluation_path = (
             output_dir

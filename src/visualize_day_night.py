@@ -78,8 +78,10 @@ def select_samples(dataframe, number_of_samples):
 
 
 def draw_image(ax, row, domain_name):
-    image_path = Path(row["image_path"])
-    json_path = Path(row["json_path"])
+    # Resolve paths locally, just like the training dataset.
+    root = PROJECT_ROOT / "data" / "bdd100k"
+    image_path = root / "images" / "100k" / row["split"] / f'{row["name"]}.jpg'
+    json_path = root / "labels" / "100k" / row["split"] / f'{row["name"]}.json'
 
     image = Image.open(image_path).convert("RGB")
     annotation = load_annotation(json_path)

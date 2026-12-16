@@ -33,6 +33,10 @@ REPORTED_EPOCHS = {
     "real_day_night": 4,
 }
 SEPARATE_SPLITS = (
+    ("daytime_train", "night_train"),
+    ("daytime_dev", "night_dev"),
+    ("daytime_train", "night_dev"),
+    ("night_train", "daytime_dev"),
     ("daytime_train", "daytime_dev"),
     ("night_train", "night_dev"),
     ("real_day_night_train", "daytime_dev"),
@@ -95,6 +99,18 @@ def audit_manifests():
         identities[path.stem] = set(keys)
         rows_by_name[path.stem] = rows
 
+    for key, size, split, time in (
+        ("daytime_train", 33120, "train", "daytime"),
+        ("night_train", 25226, "train", "night"),
+        ("real_day_night_train", 33120, "train", None),
+        ("daytime_dev", 3680, "train", "daytime"),
+        ("night_dev", 2802, "train", "night"),
+        ("official_val_night_FINAL_TEST", 3929, "val", "night"),
+    ):
+        require(records[key]["images"] == size, f"Unexpected image count: {key}")
+        require(all(r["split"] == split and (time is None or r["timeofday"] == time)
+                    for r in rows_by_name[key]), f"Wrong image partition: {key}")
+    names = {k: {name for _, name in ids} for k, ids in identities.items()}
     for name, (images, annotations) in REPORTED_COUNTS.items():
         require(records[name]["images"] == images, f"Reported image count changed: {name}")
         require(records[name]["manifest_box2d_annotations"] == annotations,
@@ -104,15 +120,25 @@ def audit_manifests():
     for first, second in SEPARATE_SPLITS:
         count = len(identities[first] & identities[second])
         require(count == 0, f"Image identifier overlap: {first} / {second}")
-        overlaps.append({"first": first, "second": second, "shared_identifiers": count})
+        # Split prefixes alone cannot detect an image reused under train and val.
+        common_names = len(names[first] & names[second])
+        require(common_names == 0, f"Shared image name: {first} / {second}")
+        overlaps.append({"first": first, "second": second, "shared_identifiers": count,
+                         "shared_names": common_names})
 
     mixed = records["real_day_night_train"]
     require(mixed["timeofday"] == {"daytime": 16560, "night": 16560},
             "The mixed training manifest is not the reported 50/50 image split")
+    pool_rows = {r["name"]: r for k in ("daytime_train", "night_train")
+                 for r in rows_by_name[k]}
     for row in rows_by_name["real_day_night_train"]:
         pool = "daytime_train" if row["timeofday"] == "daytime" else "night_train"
         require((row["split"], row["name"]) in identities[pool],
                 "A mixed-training image is not in its recorded training pool")
+
+        require(all(row[k] == pool_rows[row["name"]][k]
+                    for k in ("num_objects", "scene", "weather", "timeofday")),
+                f"Mixed image metadata differs from source: {row['name']}")
 
     day_total = records["daytime_train"]["manifest_box2d_annotations"]
     mixed_total = mixed["manifest_box2d_annotations"]
@@ -127,6 +153,25 @@ def audit_manifests():
     return records, overlaps, comparison
 
 
+def audit_epoch(name, row):
+    """Check all four loss terms and both development domains for each epoch."""
+    epoch = int(row["epoch"])
+    file = f"evaluation_epoch_{epoch:02d}.json"
+    dev = read_json(ROOT / "outputs/experiments" / name / file)
+    require(dev["epoch"] == epoch and dev == read_json(ROOT / "results/development" / name / file),
+            f"Epoch JSON or its mirror differs: {name}/{file}")
+    for domain, size in (("daytime_dev", 3680), ("night_dev", 2802)):
+        require(dev[domain]["num_images"] == size, f"Development size: {name}/{file}/{domain}")
+        for key, suffix in (("map", "map"), ("map_50", "ap50")):
+            metric = dev[domain][key]
+            require(0 <= metric <= 1 and close(metric, row[f"{domain}_{suffix}"]),
+                    f"Development metric: {name}/{file}/{domain}/{key}")
+    terms = [float(row["train_loss_" + key])
+             for key in ("classifier", "box_reg", "objectness", "rpn_box_reg")]
+    require(all(math.isfinite(x) and x >= 0 for x in terms)
+            and close(sum(terms), row["train_total_loss"]), f"Loss components: {name}/{file}")
+
+
 def audit_results():
     """Recheck checkpoint selection and table values against saved files."""
     summary_path = ROOT / "outputs" / "final_test" / "final_test_summary.csv"
@@ -138,9 +183,11 @@ def audit_results():
     for name in EXPERIMENTS:
         history_path = ROOT / "outputs" / "experiments" / name / "history.csv"
         final_path = ROOT / "outputs" / "final_test" / f"{name}.json"
-        history = sorted(read_csv(history_path), key=lambda row: int(row["epoch"]))
+        history = read_csv(history_path)
         require([int(row["epoch"]) for row in history] == list(range(1, 6)),
                 f"Expected five recorded epochs: {name}")
+        for entry in history:
+            audit_epoch(name, entry)
         # max() keeps the first epoch in a tie, matching the trainer's > comparison.
         best = max(history, key=lambda row: float(row["night_dev_map"]))
         final = read_json(final_path)
@@ -155,6 +202,16 @@ def audit_results():
                 f"Night-development mAP mismatch: {name}")
         metrics = final["final_test"]
         require(int(metrics["num_images"]) == 3929, f"Wrong final-night image count: {name}")
+        classes = metrics["per_class"]
+        expected = ("person", "rider", "car", "truck", "bus", "train", "motor",
+                    "bike", "traffic light", "traffic sign")
+        require(set(classes) == set(expected) and all(
+            classes[c]["class_id"] == i and 0 <= classes[c]["map"] <= 1
+            for i, c in enumerate(expected, 1)), f"Invalid class AP: {name}")
+        require(close(sum(v["map"] for v in classes.values()) / len(classes), metrics["map"]),
+                f"Mean of class AP differs from final mAP: {name}")
+        for key in ("map", "map_50", "map_75", "mar_100", "map_small", "map_medium", "map_large"):
+            require(0 <= metrics[key] <= 1, f"Final metric outside [0,1]: {name}/{key}")
         for json_key, csv_key in (
             ("map", "final_night_map"),
             ("map_50", "final_night_ap50"),
@@ -183,8 +240,13 @@ def audit_results():
 
 def check_checkpoint_files(manifest):
     """Optionally check actual LFS objects; a pointer is never a usable model."""
+    entries = manifest["selected_checkpoints"]
+    require(len(entries) == len(EXPERIMENTS) and {e["experiment"] for e in entries} == set(EXPERIMENTS),
+            "Expected one selected checkpoint per experiment")
     checked = []
     for entry in manifest["selected_checkpoints"]:
+        require(entry["path"] == f"outputs/experiments/{entry['experiment']}/best_night_map.pth",
+                "Unexpected checkpoint path")
         path = ROOT / entry["path"]
         require(path.is_file(), f"Checkpoint is missing: {entry['path']}")
         require(path.stat().st_size == entry["size_bytes"],
@@ -198,7 +260,7 @@ def check_checkpoint_files(manifest):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path,
-                        default=ROOT / "docs" / "reproducibility" / "submission_audit.json")
+                        default=ROOT / "outputs" / "review" / "submission_audit.json")
     parser.add_argument("--check-checkpoints", action="store_true",
                         help="Also hash the four selected checkpoint binaries; they must be downloaded first.")
     args = parser.parse_args()
@@ -207,7 +269,7 @@ def main():
     checkpoint_manifest = read_json(ROOT / "docs" / "reproducibility" / "checkpoint_manifest.json")
     checkpoints = check_checkpoint_files(checkpoint_manifest) if args.check_checkpoints else "not_requested"
     report = {
-        "schema_version": 1,
+        "schema_version": 2,
         "status": "passed",
         "scope": "Recorded manifest/result consistency only; no model training or inference.",
         "annotation_comparison": annotation_comparison,

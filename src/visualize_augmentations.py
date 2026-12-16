@@ -4,6 +4,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import pandas as pd
+import torch
 from PIL import Image
 
 from augmentations import (
@@ -43,6 +44,8 @@ def tensor_to_image(tensor):
 
 def main():
     random.seed(SEED)
+    # The noise in C is drawn from PyTorch, not Python random.
+    torch.manual_seed(SEED)
 
     dataframe = pd.read_csv(
         MANIFEST_PATH
@@ -75,7 +78,8 @@ def main():
         samples.iterrows()
     ):
         image = Image.open(
-            row["image_path"]
+            PROJECT_ROOT / "data" / "bdd100k" / "images" / "100k"
+            / row["split"] / f'{row["name"]}.jpg'
         ).convert("RGB")
 
         simple_image, _ = (

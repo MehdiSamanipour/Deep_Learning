@@ -1,6 +1,9 @@
+import argparse
+import csv
 import json
 from pathlib import Path
 
+import yaml
 import pandas as pd
 import torch
 from torch.utils.data import DataLoader
@@ -14,6 +17,7 @@ from evaluate import (
     print_evaluation_results,
 )
 from model import build_model
+from experiment_checks import canonical_config, check_run, result_directory
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -102,13 +106,29 @@ def build_final_test_loader():
 def load_selected_model(
     checkpoint_path,
     device,
+    expected_name,
 ):
     # Load the trained weights and saved configuration from the selected checkpoint.
     checkpoint = torch.load(
         checkpoint_path,
         map_location="cpu",
-        weights_only=False,
+        weights_only=True,
     )
+
+    with (checkpoint_path.parent / "history.csv").open(
+        encoding="utf-8-sig", newline=""
+    ) as handle:
+        history = list(csv.DictReader(handle))
+    check_run(checkpoint, history, expected_name, selected=True)
+    stem = "baseline" if expected_name == "baseline_daytime" else expected_name
+    config_path = PROJECT_ROOT / "configs" / f"{stem}.yaml"
+    current = canonical_config(yaml.safe_load(config_path.read_text(encoding="utf-8-sig")))
+    if canonical_config(checkpoint["config"]) != current:
+        raise ValueError(f"Selected checkpoint does not match {config_path}")
+    if len(history) != int(current["training"]["epochs"]):
+        raise ValueError("The training history does not cover the configured schedule.")
+    if float(current["evaluation"]["score_threshold"]) != SCORE_THRESHOLD:
+        raise ValueError("Development and final score thresholds differ.")
 
     config = checkpoint.get(
         "config",
@@ -120,8 +140,9 @@ def load_selected_model(
         {},
     )
 
-    # Reconstruct the original ResNet-50 detector using the saved class and size settings.
+    # Reconstruct the detector using the saved class and size settings.
     model = build_model(
+        architecture=model_config.get("architecture", "resnet50_fpn"),
         num_classes=int(
             model_config.get(
                 "num_classes",
@@ -184,7 +205,7 @@ def save_json(
 ):
     with open(
         path,
-        "w",
+        "x",
         encoding="utf-8",
     ) as file:
         json.dump(
@@ -195,6 +216,9 @@ def save_json(
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR)
+    args = parser.parse_args()
     # The main final-evaluation script requires a CUDA-capable GPU.
     if not torch.cuda.is_available():
         raise RuntimeError(
@@ -205,10 +229,7 @@ def main():
         "cuda"
     )
 
-    OUTPUT_DIR.mkdir(
-        parents=True,
-        exist_ok=True,
-    )
+    output_dir = result_directory(args.output_dir, EXPERIMENTS)
 
     dataset, loader = (
         build_final_test_loader()
@@ -257,6 +278,7 @@ def main():
         ) = load_selected_model(
             checkpoint_path,
             device,
+            expected_name=experiment_name,
         )
 
         print(
@@ -279,16 +301,18 @@ def main():
             ),
         )
 
+        if results["num_images"] != 3929 or not 0 <= results["map"] <= 1:
+            raise ValueError("Unexpected final split size or mAP.")
         print_evaluation_results(
             results
         )
 
         result_path = (
-            OUTPUT_DIR
+            output_dir
             / f"{experiment_name}.json"
         )
 
-        # Write each model result separately; this replaces an existing result at the same path.
+        # Save the validated checkpoint metrics under the requested run directory.
         save_json(
             {
                 "experiment": (
@@ -345,13 +369,14 @@ def main():
     )
 
     summary_path = (
-        OUTPUT_DIR
+        output_dir
         / "final_test_summary.csv"
     )
 
     summary.to_csv(
         summary_path,
         index=False,
+        mode="x",
     )
 
     print()

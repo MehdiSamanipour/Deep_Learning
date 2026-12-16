@@ -8,9 +8,7 @@ data:
   train_manifest: outputs/metrics/real_day_night_train.csv
   daytime_dev_manifest: outputs/metrics/daytime_dev.csv
   night_dev_manifest: outputs/metrics/night_dev.csv
-
-augmentation:
-  name: none
+  augmentation: none
 
 model:
   num_classes: 11

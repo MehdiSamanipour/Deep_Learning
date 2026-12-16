@@ -12,13 +12,18 @@ import subprocess
 import sys
 from pathlib import Path
 
+from experiment_checks import canonical_config, check_run
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "outputs/extended_study"
 SEEDS = (42, 43, 44, 45, 46)
 BASE = {"A": "baseline", "B": "simple_lowlight", "C": "realistic_lowlight",
         "D": "real_day_night"}
+# Separate the additional matched-range controls from the original 55-run plan.
+CONTROLS = {"C_no_color": "composite_without_color", "B_c_b": "simple_c_brightness",
+            "B_c_gamma": "simple_c_gamma", "B_c_both": "simple_c_ranges"}
 GROUPS = {"primary": tuple(BASE), "ablation": ("C_no_noise", "C_no_blur", "C_no_glare"),
-          "architecture": tuple("mobile_" + x for x in BASE)}
+          "architecture": tuple("mobile_" + x for x in BASE), "controls": tuple(CONTROLS)}
 ABLATION = {"C_no_noise": "composite_without_noise",
             "C_no_blur": "composite_without_blur",
             "C_no_glare": "composite_without_glare"}
@@ -46,13 +51,18 @@ def read_json(path):
 
 def config_for(variant, seed):
     import yaml
-    base = "C" if variant in ABLATION else variant.removeprefix("mobile_")
-    config = yaml.safe_load((ROOT / "configs" / (BASE[base] + ".yaml")).read_text(encoding="utf-8-sig"))
+    if variant in CONTROLS:
+        base = variant[0]
+    else:
+        base = "C" if variant in ABLATION else variant.removeprefix("mobile_")
+    path = ROOT / "configs" / (BASE[base] + ".yaml")
+    config = canonical_config(yaml.safe_load(path.read_text(encoding="utf-8-sig")))
     key = f"{variant}_seed{seed}"
     config["seed"] = seed
     config["experiment"]["name"] = key
     config["model"]["architecture"] = ("mobilenet_v3_fpn" if variant.startswith("mobile_") else "resnet50_fpn")
-    config["data"]["augmentation"] = ABLATION.get(variant, config["data"].get("augmentation", "none"))
+    policies = {**ABLATION, **CONTROLS}
+    config["data"]["augmentation"] = policies.get(variant, config["data"]["augmentation"])
     config["output"]["directory"] = f"outputs/extended_study/runs/{key}"
     return config
 
@@ -67,7 +77,7 @@ def prepare(variant, seed):
     path = OUT / "configs" / (config["experiment"]["name"] + ".yaml")
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
-        if yaml.safe_load(path.read_text(encoding="utf-8")) != config:
+        if canonical_config(yaml.safe_load(path.read_text(encoding="utf-8"))) != config:
             raise RuntimeError(f"Configuration changed: {path}. Preserve the old run first.")
     else:
         path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
@@ -79,22 +89,31 @@ def best_epoch(directory):
         history = list(csv.DictReader(f))
     if [int(row["epoch"]) for row in history] != list(range(1, 6)):
         raise RuntimeError(f"Incomplete or invalid five-epoch history: {directory}")
-    if not all(math.isfinite(float(row["night_dev_map"])) for row in history):
+    if not all(0 <= float(row["night_dev_map"]) <= 1 for row in history):
         raise RuntimeError(f"Nonfinite metric: {directory}")
     return max(history, key=lambda row: float(row["night_dev_map"]))
 
 
-def train_run(variant, seed):
+def train_run(variant, seed, resume=False):
     path = prepare(variant, seed)
     directory = run_dir(variant, seed)
+    cmd = [sys.executable, str(ROOT / "src/train.py"), "--config", str(path)]
     if directory.exists() and any(directory.iterdir()):
+        with (directory / "history.csv").open(newline="", encoding="utf-8-sig") as f:
+            history = list(csv.DictReader(f))
+        if resume and 0 < len(history) < 5 and not (directory / "final.json").exists():
+            # train.py will verify both saved checkpoints against the incomplete history.
+            cmd.extend(["--resume", str(directory / "last.pth")])
+            subprocess.run(cmd, cwd=ROOT, check=True)
+            best_epoch(directory)
+            return
         best_epoch(directory)
         if not (directory / "best_night_map.pth").is_file():
             raise RuntimeError(f"Missing selected checkpoint: {directory}")
         print(f"Completed history exists; not overwriting {directory}")
         return
-    subprocess.run([sys.executable, str(ROOT / "src/train.py"), "--config", str(path)],
-                   cwd=ROOT, check=True)
+    subprocess.run(cmd, cwd=ROOT, check=True)
+    best_epoch(directory)
 
 
 def evaluate_run(variant, seed):
@@ -113,12 +132,17 @@ def evaluate_run(variant, seed):
                   "config": config, "selected_epoch": int(best["epoch"])}
     if output.exists():
         old = read_json(output)
-        if all(old[k] == v for k, v in provenance.items()):
+        old["config"] = canonical_config(old["config"])
+        if (all(old[k] == v for k, v in provenance.items())
+                and old["variant"] == variant and old["seed"] == seed
+                and old["metrics"]["num_images"] == 3929 and 0 <= old["metrics"]["map"] <= 1):
             print(f"Existing evaluated run: {directory}")
             return
         raise RuntimeError(f"Evaluation provenance changed: {output}")
-    checkpoint = torch.load(path, map_location="cpu", weights_only=False)
-    if checkpoint["config"] != config or int(checkpoint["epoch"]) != int(best["epoch"]):
+    checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+    with (directory / "history.csv").open(newline="", encoding="utf-8-sig") as f:
+        check_run(checkpoint, list(csv.DictReader(f)), config["experiment"]["name"], selected=True)
+    if canonical_config(checkpoint["config"]) != config or int(checkpoint["epoch"]) != int(best["epoch"]):
         raise RuntimeError(f"Checkpoint/config/selection mismatch: {path}")
     if not math.isclose(float(checkpoint["best_night_map"]), float(best["night_dev_map"]), rel_tol=1e-6):
         raise RuntimeError(f"Checkpoint score mismatch: {path}")
@@ -161,7 +185,7 @@ def summarize():
             result = read_json(path)
             best = best_epoch(directory)
             if (result["seed"] != seed or result["variant"] != variant
-                or result["config"] != config_for(variant, seed)
+                or canonical_config(result["config"]) != config_for(variant, seed)
                 or result["selected_epoch"] != int(best["epoch"])
                 or result["manifest_sha256"] != sha(FINAL)
                 or result["checkpoint_sha256"] != sha(directory / "best_night_map.pth")
@@ -178,6 +202,8 @@ def summarize():
     estimates = {v: interval(list(scores.values())) for v, scores in values.items()}
     comparisons = [(v, "A") for v in ("B", "C", "D")]
     comparisons += [(v, "C") for v in ABLATION]
+    comparisons += [("C_no_color", "C"), ("B_c_b", "B"), ("B_c_gamma", "B"),
+                    ("B_c_both", "B"), ("C", "B_c_both")]
     comparisons += [("mobile_"+v, v) for v in BASE]
     comparisons += [("mobile_"+v, "mobile_A") for v in ("B", "C", "D")]
     paired = {f"{a} minus {b}": interval([values[a][s]-values[b][s] for s in SEEDS])
@@ -258,7 +284,11 @@ def main():
     parser.add_argument("action", choices=("prepare", "train", "evaluate", "summarize"))
     parser.add_argument("--group", choices=tuple(GROUPS), default="primary")
     parser.add_argument("--seed", type=int, choices=SEEDS, action="append")
+    parser.add_argument("--resume-incomplete", action="store_true",
+                        help="Continue only verified partial runs. Stochastic draws can change.")
     args = parser.parse_args()
+    if args.resume_incomplete and args.action != "train":
+        parser.error("--resume-incomplete applies to training only")
     if args.action == "summarize":
         summarize()
         return
@@ -267,7 +297,10 @@ def main():
     for variant in GROUPS[args.group]:
         for seed in seeds:
             print(variant, seed, flush=True)
-            fn(variant, seed)
+            if args.resume_incomplete:
+                fn(variant, seed, resume=True)
+            else:
+                fn(variant, seed)
 
 
 if __name__ == "__main__":

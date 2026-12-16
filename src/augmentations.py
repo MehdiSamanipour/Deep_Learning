@@ -256,7 +256,7 @@ class RealisticLowLightAugmentation:
 # Omit noise for a separate follow-up ablation; retain the other settings.
 class CompositeWithoutNoise(RealisticLowLightAugmentation):
     """Leave-one-component-out control with unchanged C intensity ranges."""
-    # Add Gaussian noise on the normalised intensity scale, then clip to [0, 1].
+    # Leave pixel values unchanged in this no-noise control.
     def _apply_noise(self, image):
         return image
 
@@ -282,6 +282,19 @@ def build_training_transform(
 
     if augmentation_name == "composite_without_glare":
         return RealisticLowLightAugmentation(glare_probability=0.0)
+
+    # Factorial controls retain the simple transform and its 0.8 application rate.
+    if augmentation_name == "composite_without_color":
+        return RealisticLowLightAugmentation(color_shift_probability=0.0)
+
+    if augmentation_name in {"simple_c_brightness", "simple_c_gamma", "simple_c_ranges"}:
+        simple = SimpleLowLightAugmentation()
+        composite = RealisticLowLightAugmentation()
+        if augmentation_name != "simple_c_gamma":
+            simple.brightness_range = composite.brightness_range
+        if augmentation_name != "simple_c_brightness":
+            simple.gamma_range = composite.gamma_range
+        return simple
 
     raise ValueError(
         f"Unknown augmentation: {augmentation_name}"
