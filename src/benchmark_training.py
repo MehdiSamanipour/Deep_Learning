@@ -1,6 +1,8 @@
-from pathlib import Path
+"""Estimate the training budget from timed batches on the current GPU. This diagnostic is separate from runs A-D."""
+
 import json
 import time
+from pathlib import Path
 
 import torch
 from torch.utils.data import DataLoader
@@ -11,24 +13,13 @@ from dataset import (
 )
 from model import build_model
 
-
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 DATA_ROOT = PROJECT_ROOT / "data" / "bdd100k"
 
-MANIFEST_PATH = (
-    PROJECT_ROOT
-    / "outputs"
-    / "metrics"
-    / "daytime_train.csv"
-)
+MANIFEST_PATH = PROJECT_ROOT / "outputs" / "metrics" / "daytime_train.csv"
 
-OUTPUT_PATH = (
-    PROJECT_ROOT
-    / "outputs"
-    / "metrics"
-    / "hardware_benchmark.json"
-)
+OUTPUT_PATH = PROJECT_ROOT / "outputs" / "review" / "hardware_benchmark.json"
 
 BATCH_SIZE = 4
 
@@ -74,9 +65,7 @@ def run_training_step(
         device,
     )
 
-    optimizer.zero_grad(
-        set_to_none=True
-    )
+    optimizer.zero_grad(set_to_none=True)
 
     with torch.amp.autocast(
         device_type="cuda",
@@ -87,18 +76,11 @@ def run_training_step(
             targets,
         )
 
-        total_loss = sum(
-            loss
-            for loss in loss_dict.values()
-        )
+        total_loss = sum(loss for loss in loss_dict.values())
 
-    scaler.scale(
-        total_loss
-    ).backward()
+    scaler.scale(total_loss).backward()
 
-    scaler.step(
-        optimizer
-    )
+    scaler.step(optimizer)
 
     scaler.update()
 
@@ -107,9 +89,7 @@ def run_training_step(
 
 def main():
     if not torch.cuda.is_available():
-        raise RuntimeError(
-            "CUDA is required for this benchmark."
-        )
+        raise RuntimeError("CUDA is required for this benchmark.")
 
     device = torch.device("cuda")
 
@@ -118,15 +98,9 @@ def main():
     print("=" * 70)
 
     print()
-    print(
-        f"GPU: {torch.cuda.get_device_name(0)}"
-    )
-    print(
-        f"Batch size: {BATCH_SIZE}"
-    )
-    print(
-        f"Benchmark steps: {NUM_BENCHMARK_STEPS}"
-    )
+    print(f"GPU: {torch.cuda.get_device_name(0)}")
+    print(f"Batch size: {BATCH_SIZE}")
+    print(f"Benchmark steps: {NUM_BENCHMARK_STEPS}")
 
     dataset = BDD100KDetectionDataset(
         manifest_path=MANIFEST_PATH,
@@ -207,10 +181,7 @@ def main():
 
         torch.cuda.synchronize()
 
-        elapsed = (
-            time.perf_counter()
-            - start_time
-        )
+        elapsed = time.perf_counter() - start_time
 
         loss_value = loss.item()
 
@@ -224,46 +195,21 @@ def main():
             f"Time: {elapsed:.3f} s"
         )
 
-    average_step_time = (
-        sum(step_times)
-        / len(step_times)
-    )
+    average_step_time = sum(step_times) / len(step_times)
 
-    average_loss = (
-        sum(losses)
-        / len(losses)
-    )
+    average_loss = sum(losses) / len(losses)
 
-    images_per_second = (
-        BATCH_SIZE
-        / average_step_time
-    )
+    images_per_second = BATCH_SIZE / average_step_time
 
-    peak_allocated_gb = (
-        torch.cuda.max_memory_allocated()
-        / (1024 ** 3)
-    )
+    peak_allocated_gb = torch.cuda.max_memory_allocated() / (1024**3)
 
-    peak_reserved_gb = (
-        torch.cuda.max_memory_reserved()
-        / (1024 ** 3)
-    )
+    peak_reserved_gb = torch.cuda.max_memory_reserved() / (1024**3)
 
-    full_epoch_steps = (
-        len(dataset)
-        + BATCH_SIZE
-        - 1
-    ) // BATCH_SIZE
+    full_epoch_steps = (len(dataset) + BATCH_SIZE - 1) // BATCH_SIZE
 
-    estimated_epoch_seconds = (
-        full_epoch_steps
-        * average_step_time
-    )
+    estimated_epoch_seconds = full_epoch_steps * average_step_time
 
-    estimated_epoch_hours = (
-        estimated_epoch_seconds
-        / 3600
-    )
+    estimated_epoch_hours = estimated_epoch_seconds / 3600
 
     results = {
         "gpu": torch.cuda.get_device_name(0),
@@ -301,41 +247,20 @@ def main():
     print("=" * 70)
 
     print()
-    print(
-        f"Average loss:          "
-        f"{average_loss:.4f}"
-    )
+    print(f"Average loss:          {average_loss:.4f}")
 
-    print(
-        f"Average step time:     "
-        f"{average_step_time:.3f} s"
-    )
+    print(f"Average step time:     {average_step_time:.3f} s")
 
-    print(
-        f"Images per second:     "
-        f"{images_per_second:.2f}"
-    )
+    print(f"Images per second:     {images_per_second:.2f}")
 
-    print(
-        f"Peak allocated VRAM:   "
-        f"{peak_allocated_gb:.2f} GB"
-    )
+    print(f"Peak allocated VRAM:   {peak_allocated_gb:.2f} GiB")
 
-    print(
-        f"Peak reserved VRAM:    "
-        f"{peak_reserved_gb:.2f} GB"
-    )
+    print(f"Peak reserved VRAM:    {peak_reserved_gb:.2f} GiB")
 
-    print(
-        f"Estimated full epoch:  "
-        f"{estimated_epoch_hours:.2f} hours"
-    )
+    print(f"Estimated full epoch:  {estimated_epoch_hours:.2f} hours")
 
     print()
-    print(
-        f"Saved benchmark to: "
-        f"{OUTPUT_PATH}"
-    )
+    print(f"Saved benchmark to: {OUTPUT_PATH}")
 
 
 if __name__ == "__main__":

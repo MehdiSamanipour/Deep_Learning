@@ -26,9 +26,9 @@ def main():
 
         properties = torch.cuda.get_device_properties(0)
 
-        vram_gb = properties.total_memory / (1024 ** 3)
+        vram_gb = properties.total_memory / (1024**3)
 
-        print(f"VRAM: {vram_gb:.2f} GB")
+        print(f"VRAM: {vram_gb:.2f} GiB")
 
         # Small GPU computation test
         x = torch.randn(1000, 1000, device=device)
@@ -45,11 +45,10 @@ def main():
     print(f"Project root: {project_root}")
 
     expected_dirs = [
-        "data",
-        "external",
         "src",
         "configs",
         "outputs",
+        "results",
     ]
 
     print()
@@ -64,6 +63,7 @@ def main():
 
     print()
     print("=" * 60)
+    print("Training and final evaluation require the BDD100K images and annotations.")
     print("Environment check completed.")
     print("=" * 60)
 

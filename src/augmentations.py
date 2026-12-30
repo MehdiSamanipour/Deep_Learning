@@ -1,3 +1,10 @@
+"""Slide 5. Synthetic training policies B and C preserve the detection targets.
+
+The probability is sampled again on each access. Both policies scale
+brightness before raising intensity to gamma, with intermediate 8-bit rounding.
+The historical name RealisticLowLightAugmentation denotes the composite policy.
+"""
+
 import random
 
 import numpy as np
@@ -21,9 +28,7 @@ class SimpleLowLightAugmentation:
     def __call__(self, image, target):
         # Sample whether to transform this image on this access; otherwise retain the original.
         if random.random() < self.probability:
-            brightness_factor = random.uniform(
-                *self.brightness_range
-            )
+            brightness_factor = random.uniform(*self.brightness_range)
 
             image = F.adjust_brightness(
                 image,
@@ -31,9 +36,7 @@ class SimpleLowLightAugmentation:
             )
 
             # Gamma greater than one further reduces mid-tone intensities.
-            gamma = random.uniform(
-                *self.gamma_range
-            )
+            gamma = random.uniform(*self.gamma_range)
 
             image = F.adjust_gamma(
                 image,
@@ -69,10 +72,13 @@ class RealisticLowLightAugmentation:
 
     # Scale RGB channels separately to vary the colour balance.
     def _apply_color_shift(self, image):
-        image_array = np.asarray(
-            image,
-            dtype=np.float32,
-        ).copy() / 255.0
+        image_array = (
+            np.asarray(
+                image,
+                dtype=np.float32,
+            ).copy()
+            / 255.0
+        )
 
         red_scale = random.uniform(
             0.85,
@@ -99,9 +105,7 @@ class RealisticLowLightAugmentation:
             1.0,
         )
 
-        image_array = (
-            image_array * 255.0
-        ).astype(np.uint8)
+        image_array = (image_array * 255.0).astype(np.uint8)
 
         return Image.fromarray(image_array)
 
@@ -109,13 +113,9 @@ class RealisticLowLightAugmentation:
     def _apply_noise(self, image):
         tensor = F.to_tensor(image)
 
-        noise_std = random.uniform(
-            *self.noise_std_range
-        )
+        noise_std = random.uniform(*self.noise_std_range)
 
-        noise = torch.randn_like(
-            tensor
-        ) * noise_std
+        noise = torch.randn_like(tensor) * noise_std
 
         tensor = torch.clamp(
             tensor + noise,
@@ -159,15 +159,9 @@ class RealisticLowLightAugmentation:
             :width,
         ]
 
-        distance = np.sqrt(
-            (xx - center_x) ** 2
-            + (yy - center_y) ** 2
-        )
+        distance = np.sqrt((xx - center_x) ** 2 + (yy - center_y) ** 2)
 
-        mask = np.exp(
-            -(distance ** 2)
-            / (2.0 * radius ** 2)
-        )
+        mask = np.exp(-(distance**2) / (2.0 * radius**2))
 
         mask = mask[..., None] * strength
 
@@ -176,10 +170,7 @@ class RealisticLowLightAugmentation:
             dtype=np.float32,
         )
 
-        image_array = (
-            image_array * (1.0 - mask)
-            + glare_color * mask
-        )
+        image_array = image_array * (1.0 - mask) + glare_color * mask
 
         image_array = np.clip(
             image_array,
@@ -192,9 +183,7 @@ class RealisticLowLightAugmentation:
     def __call__(self, image, target):
         # Sample whether to transform this image on this access; otherwise retain the original.
         if random.random() < self.probability:
-            brightness_factor = random.uniform(
-                *self.brightness_range
-            )
+            brightness_factor = random.uniform(*self.brightness_range)
 
             image = F.adjust_brightness(
                 image,
@@ -202,9 +191,7 @@ class RealisticLowLightAugmentation:
             )
 
             # Gamma greater than one further reduces mid-tone intensities.
-            gamma = random.uniform(
-                *self.gamma_range
-            )
+            gamma = random.uniform(*self.gamma_range)
 
             image = F.adjust_gamma(
                 image,
@@ -212,40 +199,21 @@ class RealisticLowLightAugmentation:
                 gain=1.0,
             )
 
-            if (
-                random.random()
-                < self.color_shift_probability
-            ):
-                image = self._apply_color_shift(
-                    image
-                )
+            if random.random() < self.color_shift_probability:
+                image = self._apply_color_shift(image)
 
-            image = self._apply_noise(
-                image
-            )
+            image = self._apply_noise(image)
 
-            if (
-                random.random()
-                < self.blur_probability
-            ):
+            if random.random() < self.blur_probability:
                 radius = random.uniform(
                     0.3,
                     1.2,
                 )
 
-                image = image.filter(
-                    ImageFilter.GaussianBlur(
-                        radius=radius
-                    )
-                )
+                image = image.filter(ImageFilter.GaussianBlur(radius=radius))
 
-            if (
-                random.random()
-                < self.glare_probability
-            ):
-                image = self._apply_glare(
-                    image
-                )
+            if random.random() < self.glare_probability:
+                image = self._apply_glare(image)
 
         image = F.to_tensor(image)
 
@@ -253,49 +221,12 @@ class RealisticLowLightAugmentation:
         return image, target
 
 
-# Omit noise for a separate follow-up ablation; retain the other settings.
-class CompositeWithoutNoise(RealisticLowLightAugmentation):
-    """Leave-one-component-out control with unchanged C intensity ranges."""
-    # Leave pixel values unchanged in this no-noise control.
-    def _apply_noise(self, image):
-        return image
-
-
-# Select the augmentation policy named in the training configuration.
-def build_training_transform(
-    augmentation_name,
-):
+def build_training_transform(augmentation_name):
+    """Apply B or C during training. A and D use the original frames."""
     if augmentation_name == "none":
         return None
-
     if augmentation_name == "simple_lowlight":
         return SimpleLowLightAugmentation()
-
     if augmentation_name == "realistic_lowlight":
         return RealisticLowLightAugmentation()
-
-    if augmentation_name == "composite_without_noise":
-        return CompositeWithoutNoise()
-
-    if augmentation_name == "composite_without_blur":
-        return RealisticLowLightAugmentation(blur_probability=0.0)
-
-    if augmentation_name == "composite_without_glare":
-        return RealisticLowLightAugmentation(glare_probability=0.0)
-
-    # Factorial controls retain the simple transform and its 0.8 application rate.
-    if augmentation_name == "composite_without_color":
-        return RealisticLowLightAugmentation(color_shift_probability=0.0)
-
-    if augmentation_name in {"simple_c_brightness", "simple_c_gamma", "simple_c_ranges"}:
-        simple = SimpleLowLightAugmentation()
-        composite = RealisticLowLightAugmentation()
-        if augmentation_name != "simple_c_gamma":
-            simple.brightness_range = composite.brightness_range
-        if augmentation_name != "simple_c_brightness":
-            simple.gamma_range = composite.gamma_range
-        return simple
-
-    raise ValueError(
-        f"Unknown augmentation: {augmentation_name}"
-    )
+    raise ValueError(f"Unknown augmentation: {augmentation_name}")

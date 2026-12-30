@@ -1,10 +1,11 @@
+"""Slide 3. Rebuild the BDD100K partitions in an isolated review directory."""
+
 import json
 import random
 from collections import Counter
 from pathlib import Path
 
 import pandas as pd
-
 
 # Use a fixed seed to make the training/development split repeatable.
 SEED = 42
@@ -16,8 +17,7 @@ DATA_ROOT = PROJECT_ROOT / "data" / "bdd100k"
 IMAGE_ROOT = DATA_ROOT / "images" / "100k"
 LABEL_ROOT = DATA_ROOT / "labels" / "100k"
 
-OUTPUT_DIR = PROJECT_ROOT / "outputs" / "metrics"
-OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+OUTPUT_DIR = PROJECT_ROOT / "outputs" / "review" / "metrics"
 
 
 def load_annotation(json_path):
@@ -41,15 +41,7 @@ def extract_objects(annotation):
             if box is None:
                 continue
 
-            objects.append(
-                {
-                    "category": obj.get("category", "unknown"),
-                    "x1": box["x1"],
-                    "y1": box["y1"],
-                    "x2": box["x2"],
-                    "y2": box["y2"],
-                }
-            )
+            objects.append(obj.get("category", "unknown"))
 
     return objects
 
@@ -60,6 +52,9 @@ def inspect_split(split):
 
     # Sort annotation paths so sampling starts from a consistent order.
     json_files = sorted(label_dir.glob("*.json"))
+
+    if not json_files:
+        raise FileNotFoundError(f"No per-image JSON annotations found under {label_dir}.")
 
     rows = []
 
@@ -96,15 +91,12 @@ def inspect_split(split):
         weather_counts[weather] += 1
         scene_counts[scene] += 1
 
-        for obj in objects:
-            object_counts[obj["category"]] += 1
+        object_counts.update(objects)
 
         rows.append(
             {
                 "split": split,
                 "name": annotation["name"],
-                "image_path": str(image_path),
-                "json_path": str(json_path),
                 "timeofday": timeofday,
                 "weather": weather,
                 "scene": scene,
@@ -164,13 +156,11 @@ def deterministic_split(dataframe, dev_ratio=0.10):
 
 # Write image identifiers and metadata for subsequent training and evaluation.
 def save_manifest(dataframe, filename):
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     path = OUTPUT_DIR / filename
     dataframe.to_csv(path, index=False)
 
-    print(
-        f"{filename:30s}: "
-        f"{len(dataframe):,} samples"
-    )
+    print(f"{filename:30s}: {len(dataframe):,} samples")
 
 
 def main():
@@ -180,120 +170,24 @@ def main():
     val_df, val_missing = inspect_split("val")
 
     if train_missing or val_missing:
-        raise RuntimeError(
-            "Some annotation files do not have matching images."
-        )
+        raise RuntimeError("Some annotation files do not have matching images.")
 
     print()
     print("=" * 70)
     print("CREATING PROJECT SPLITS")
     print("=" * 70)
 
-    train_daytime = train_df[
-        train_df["timeofday"] == "daytime"
-    ].copy()
+    # Reconstruct only the groups used by A-D. Global machine paths are
+    # unnecessary because the dataset reads each file by split and image ID.
+    for domain in ("daytime", "night"):
+        pool = train_df[train_df["timeofday"] == domain].copy()
+        train, dev = deterministic_split(pool, DEV_RATIO)
+        save_manifest(train, f"{domain}_train.csv")
+        save_manifest(dev, f"{domain}_dev.csv")
 
-    train_night = train_df[
-        train_df["timeofday"] == "night"
-    ].copy()
-
-    train_dawn_dusk = train_df[
-        train_df["timeofday"] == "dawn/dusk"
-    ].copy()
-
-    val_daytime = val_df[
-        val_df["timeofday"] == "daytime"
-    ].copy()
-
-    val_night = val_df[
-        val_df["timeofday"] == "night"
-    ].copy()
-
-    val_dawn_dusk = val_df[
-        val_df["timeofday"] == "dawn/dusk"
-    ].copy()
-
-    daytime_train, daytime_dev = deterministic_split(
-        train_daytime,
-        DEV_RATIO,
-    )
-
-    night_train, night_dev = deterministic_split(
-        train_night,
-        DEV_RATIO,
-    )
-
-    print()
-    print("Saving manifests:")
-    print()
-
-    save_manifest(
-        daytime_train,
-        "daytime_train.csv",
-    )
-
-    save_manifest(
-        daytime_dev,
-        "daytime_dev.csv",
-    )
-
-    save_manifest(
-        night_train,
-        "night_train.csv",
-    )
-
-    save_manifest(
-        night_dev,
-        "night_dev.csv",
-    )
-
-    save_manifest(
-        train_dawn_dusk,
-        "dawn_dusk_train.csv",
-    )
-
-    save_manifest(
-        val_daytime,
-        "official_val_daytime.csv",
-    )
-
-    save_manifest(
-        val_night,
-        "official_val_night_FINAL_TEST.csv",
-    )
-
-    save_manifest(
-        val_dawn_dusk,
-        "official_val_dawn_dusk.csv",
-    )
-
-    print()
-    print("=" * 70)
-    print("FINAL EXPERIMENTAL DESIGN")
-    print("=" * 70)
-
-    print()
-    print("Baseline training:")
-    print(f"  Daytime train: {len(daytime_train):,}")
-
-    print()
-    print("Development validation:")
-    print(f"  Daytime dev:   {len(daytime_dev):,}")
-    print(f"  Night dev:     {len(night_dev):,}")
-
-    print()
-    print("Real-night training pool for experiment D:")
-    print(f"  Night train:   {len(night_train):,}")
-
-    print()
-    print("FINAL untouched test:")
-    print(f"  Real night:    {len(val_night):,}")
-
-    print()
-    print(
-        "The official validation night split will remain untouched "
-        "until final model evaluation."
-    )
+    val_night = val_df[val_df["timeofday"] == "night"].reset_index(drop=True)
+    save_manifest(val_night, "official_val_night_FINAL_TEST.csv")
+    print("Use the validation night images only after model selection.")
 
 
 if __name__ == "__main__":

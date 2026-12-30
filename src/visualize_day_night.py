@@ -3,10 +3,9 @@ import random
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-import matplotlib.patches as patches
 import pandas as pd
+from matplotlib import patches
 from PIL import Image
-
 
 SEED = 42
 NUM_SAMPLES_PER_DOMAIN = 3
@@ -14,7 +13,7 @@ NUM_SAMPLES_PER_DOMAIN = 3
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 METRICS_DIR = PROJECT_ROOT / "outputs" / "metrics"
-FIGURE_DIR = PROJECT_ROOT / "outputs" / "figures"
+FIGURE_DIR = PROJECT_ROOT / "outputs" / "review" / "figures"
 
 FIGURE_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -67,9 +66,7 @@ def extract_objects(annotation):
 
 
 def select_samples(dataframe, number_of_samples):
-    eligible = dataframe[
-        dataframe["num_objects"] > 0
-    ].copy()
+    eligible = dataframe[dataframe["num_objects"] > 0].copy()
 
     return eligible.sample(
         n=number_of_samples,
@@ -80,8 +77,8 @@ def select_samples(dataframe, number_of_samples):
 def draw_image(ax, row, domain_name):
     # Resolve paths locally, just like the training dataset.
     root = PROJECT_ROOT / "data" / "bdd100k"
-    image_path = root / "images" / "100k" / row["split"] / f'{row["name"]}.jpg'
-    json_path = root / "labels" / "100k" / row["split"] / f'{row["name"]}.json'
+    image_path = root / "images" / "100k" / row["split"] / f"{row['name']}.jpg"
+    json_path = root / "labels" / "100k" / row["split"] / f"{row['name']}.json"
 
     image = Image.open(image_path).convert("RGB")
     annotation = load_annotation(json_path)
@@ -131,8 +128,7 @@ def draw_image(ax, row, domain_name):
         )
 
     ax.set_title(
-        f"{domain_name}\n"
-        f"{row['weather']} | {row['scene']}",
+        f"{domain_name}\n{row['weather']} | {row['scene']}",
         fontsize=10,
     )
 
@@ -178,14 +174,12 @@ def main():
         )
 
     fig.suptitle(
-        "BDD100K Daytime and Night-Time Detection Examples",
+        "BDD100K daytime and night-time ground-truth boxes",
         fontsize=16,
         fontweight="bold",
     )
 
-    plt.tight_layout(
-        rect=[0, 0, 1, 0.96]
-    )
+    plt.tight_layout(rect=[0, 0, 1, 0.96])
 
     plt.savefig(
         OUTPUT_FIGURE,
@@ -200,25 +194,15 @@ def main():
     print()
     print("Daytime samples:")
     for _, row in daytime_samples.iterrows():
-        print(
-            f"  {row['name']} | "
-            f"{row['weather']} | "
-            f"{row['scene']} | "
-            f"{row['num_objects']} objects"
-        )
+        print(f"  {row['name']} | {row['weather']} | {row['scene']} | {row['num_objects']} objects")
 
     print()
     print("Night samples:")
     for _, row in night_samples.iterrows():
-        print(
-            f"  {row['name']} | "
-            f"{row['weather']} | "
-            f"{row['scene']} | "
-            f"{row['num_objects']} objects"
-        )
+        print(f"  {row['name']} | {row['weather']} | {row['scene']} | {row['num_objects']} objects")
 
     print()
-    print(f"Figure saved to:")
+    print("Figure saved to:")
     print(OUTPUT_FIGURE)
 
     plt.show()

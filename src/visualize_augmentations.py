@@ -1,4 +1,3 @@
-import json
 import random
 from pathlib import Path
 
@@ -12,34 +11,18 @@ from augmentations import (
     SimpleLowLightAugmentation,
 )
 
-
 SEED = 42
 NUM_IMAGES = 3
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
-MANIFEST_PATH = (
-    PROJECT_ROOT
-    / "outputs"
-    / "metrics"
-    / "daytime_train.csv"
-)
+MANIFEST_PATH = PROJECT_ROOT / "outputs" / "metrics" / "daytime_train.csv"
 
-OUTPUT_PATH = (
-    PROJECT_ROOT
-    / "outputs"
-    / "figures"
-    / "lowlight_augmentation_examples.png"
-)
+OUTPUT_PATH = PROJECT_ROOT / "outputs" / "review" / "figures" / "lowlight_augmentation_examples.png"
 
 
 def tensor_to_image(tensor):
-    return (
-        tensor
-        .permute(1, 2, 0)
-        .numpy()
-        .clip(0, 1)
-    )
+    return tensor.permute(1, 2, 0).numpy().clip(0, 1)
 
 
 def main():
@@ -47,26 +30,16 @@ def main():
     # The noise in C is drawn from PyTorch, not Python random.
     torch.manual_seed(SEED)
 
-    dataframe = pd.read_csv(
-        MANIFEST_PATH
-    )
+    dataframe = pd.read_csv(MANIFEST_PATH)
 
     samples = dataframe.sample(
         n=NUM_IMAGES,
         random_state=SEED,
     )
 
-    simple_transform = (
-        SimpleLowLightAugmentation(
-            probability=1.0
-        )
-    )
+    simple_transform = SimpleLowLightAugmentation(probability=1.0)
 
-    realistic_transform = (
-        RealisticLowLightAugmentation(
-            probability=1.0
-        )
-    )
+    realistic_transform = RealisticLowLightAugmentation(probability=1.0)
 
     figure, axes = plt.subplots(
         NUM_IMAGES,
@@ -74,26 +47,25 @@ def main():
         figsize=(15, 10),
     )
 
-    for row_index, (_, row) in enumerate(
-        samples.iterrows()
-    ):
+    for row_index, (_, row) in enumerate(samples.iterrows()):
         image = Image.open(
-            PROJECT_ROOT / "data" / "bdd100k" / "images" / "100k"
-            / row["split"] / f'{row["name"]}.jpg'
+            PROJECT_ROOT
+            / "data"
+            / "bdd100k"
+            / "images"
+            / "100k"
+            / row["split"]
+            / f"{row['name']}.jpg"
         ).convert("RGB")
 
-        simple_image, _ = (
-            simple_transform(
-                image.copy(),
-                {},
-            )
+        simple_image, _ = simple_transform(
+            image.copy(),
+            {},
         )
 
-        realistic_image, _ = (
-            realistic_transform(
-                image.copy(),
-                {},
-            )
+        realistic_image, _ = realistic_transform(
+            image.copy(),
+            {},
         )
 
         axes[
@@ -104,28 +76,17 @@ def main():
         axes[
             row_index,
             1,
-        ].imshow(
-            tensor_to_image(
-                simple_image
-            )
-        )
+        ].imshow(tensor_to_image(simple_image))
 
         axes[
             row_index,
             2,
-        ].imshow(
-            tensor_to_image(
-                realistic_image
-            )
-        )
+        ].imshow(tensor_to_image(realistic_image))
 
         axes[
             row_index,
             0,
-        ].set_ylabel(
-            f"{row['weather']}\n"
-            f"{row['scene']}"
-        )
+        ].set_ylabel(f"{row['weather']}\n{row['scene']}")
 
         for column in range(3):
             axes[
@@ -133,20 +94,14 @@ def main():
                 column,
             ].axis("off")
 
-    axes[0, 0].set_title(
-        "Original Daytime"
-    )
+    axes[0, 0].set_title("A. Original daytime")
 
-    axes[0, 1].set_title(
-        "Simple Low-Light"
-    )
+    axes[0, 1].set_title("B. Simple darkening")
 
-    axes[0, 2].set_title(
-        "Realistic Low-Light"
-    )
+    axes[0, 2].set_title("C. Composite low light")
 
     figure.suptitle(
-        "Synthetic Low-Light Augmentation Strategies",
+        "Training examples with both synthetic policies forced on",
         fontsize=16,
     )
 
@@ -170,13 +125,9 @@ def main():
         bbox_inches="tight",
     )
 
-    print(
-        f"Saved augmentation figure to:"
-    )
+    print("Saved augmentation figure to:")
 
-    print(
-        OUTPUT_PATH
-    )
+    print(OUTPUT_PATH)
 
     plt.show()
 

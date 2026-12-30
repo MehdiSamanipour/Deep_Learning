@@ -1,3 +1,4 @@
+# Run C. Composite synthetic effects with probability 0.8 per daytime access.
 experiment:
   name: realistic_lowlight
 

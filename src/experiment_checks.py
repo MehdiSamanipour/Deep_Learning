@@ -1,6 +1,31 @@
 """Small checks shared by training, evaluation and historical checkpoint audits."""
 
 import math
+from pathlib import Path
+
+from study import RUN_NAMES
+
+
+def with_run_root(config, run_root):
+    """Use the same run directory for training, resuming and final evaluation."""
+    if run_root is None:
+        return config
+    name = config["experiment"]["name"]
+    if name not in RUN_NAMES.values():
+        raise ValueError("Use one of the four A-D experiment names with --run-root.")
+    directory = (Path(run_root) / name).as_posix()
+    return {**config, "output": {**config["output"], "directory": directory}}
+
+
+def check_split(samples, split, time_counts):
+    """Fail before a run if its image count, domain balance or partition changed."""
+    if (
+        not samples["split"].eq(split).all()
+        or samples["name"].isna().any()
+        or samples["name"].duplicated().any()
+        or samples["timeofday"].value_counts(dropna=False).to_dict() != time_counts
+    ):
+        raise ValueError(f"Expected unique {split} images with counts {time_counts}.")
 
 
 def canonical_config(config):
@@ -11,11 +36,12 @@ def canonical_config(config):
         legacy = out.pop("augmentation")
         # Only D used the original top-level 'none'. Do not silently drop a new policy.
         name = out["experiment"]["name"]
-        is_d = name == "real_day_night" or name.startswith(("D_seed", "mobile_D_seed"))
+        is_d = name == "real_day_night"
         if not is_d or legacy != {"name": "none"} or data.get("augmentation", "none") != "none":
             raise ValueError("Set the policy only in data.augmentation.")
     if "augmentation" not in data and out["experiment"]["name"] not in (
-        "baseline_daytime", "real_day_night"
+        "baseline_daytime",
+        "real_day_night",
     ):
         raise ValueError("Missing data.augmentation for this experiment.")
     data.setdefault("augmentation", "none")
@@ -50,7 +76,9 @@ def check_resume(saved, current):
         cfg["training"] = dict(cfg["training"])
         cfg["training"].pop("epochs")
     if before != after:
-        raise ValueError("Resume config differs from the original run. Check the YAML and last.pth.")
+        raise ValueError(
+            "Resume config differs from the original run. Check the YAML and last.pth."
+        )
 
 
 def result_directory(path, experiments):

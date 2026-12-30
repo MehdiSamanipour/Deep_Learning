@@ -1,3 +1,4 @@
+# Run A. Original daytime frames, without synthetic changes.
 experiment:
   name: baseline_daytime
 

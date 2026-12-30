@@ -1,3 +1,4 @@
+# Run B. Simple darkening with probability 0.8 per daytime access.
 experiment:
   name: simple_lowlight
 

@@ -1,4 +1,7 @@
+"""Read labelled BDD100K frames and build detection targets for slides 2 and 3."""
+
 import json
+import math
 from pathlib import Path
 
 import pandas as pd
@@ -7,31 +10,13 @@ from PIL import Image
 from torch.utils.data import Dataset
 from torchvision.transforms import functional as F
 
+from study import FOREGROUND
 
-# Class 0 is background; the remaining IDs represent the ten BDD100K categories.
-CLASSES = [
-    "__background__",
-    "person",
-    "rider",
-    "car",
-    "truck",
-    "bus",
-    "train",
-    "motor",
-    "bike",
-    "traffic light",
-    "traffic sign",
-]
+CLASSES = ["__background__", *FOREGROUND]
 
-CLASS_TO_ID = {
-    class_name: class_id
-    for class_id, class_name in enumerate(CLASSES)
-}
+CLASS_TO_ID = {class_name: class_id for class_id, class_name in enumerate(CLASSES)}
 
-ID_TO_CLASS = {
-    class_id: class_name
-    for class_name, class_id in CLASS_TO_ID.items()
-}
+ID_TO_CLASS = {class_id: class_name for class_name, class_id in CLASS_TO_ID.items()}
 
 
 class BDD100KDetectionDataset(Dataset):
@@ -57,22 +42,14 @@ class BDD100KDetectionDataset(Dataset):
         missing_columns = required_columns - set(self.samples.columns)
 
         if missing_columns:
-            raise ValueError(
-                f"Manifest is missing columns: {missing_columns}"
-            )
+            raise ValueError(f"Manifest is missing columns: {missing_columns}")
 
     def __len__(self):
         return len(self.samples)
 
     # Read the legacy per-image JSON annotation from the configured data root.
     def _load_annotation(self, split, name):
-        annotation_path = (
-            self.data_root
-            / "labels"
-            / "100k"
-            / split
-            / f"{name}.json"
-        )
+        annotation_path = self.data_root / "labels" / "100k" / split / f"{name}.json"
 
         with open(
             annotation_path,
@@ -83,15 +60,10 @@ class BDD100KDetectionDataset(Dataset):
 
     # Load the matching image as RGB using its split and image identifier.
     def _load_image(self, split, name):
-        image_path = (
-            self.data_root
-            / "images"
-            / "100k"
-            / split
-            / f"{name}.jpg"
-        )
+        image_path = self.data_root / "images" / "100k" / split / f"{name}.jpg"
 
-        return Image.open(image_path).convert("RGB")
+        with Image.open(image_path) as image:
+            return image.convert("RGB")
 
     def _build_target(
         self,
@@ -111,17 +83,20 @@ class BDD100KDetectionDataset(Dataset):
                 box = obj.get("box2d")
 
                 # Ignore categories outside the configured class mapping.
-                if category not in CLASS_TO_ID:
+                if category not in FOREGROUND:
                     continue
 
-                # Skip objects that have no bounding-box annotation.
-                if box is None:
+                # Ignore missing or incomplete boxes as well as invalid dimensions.
+                if not isinstance(box, dict):
+                    continue
+                try:
+                    x1, y1, x2, y2 = (float(box[k]) for k in ("x1", "y1", "x2", "y2"))
+                except (KeyError, TypeError, ValueError, OverflowError):
                     continue
 
-                x1 = float(box["x1"])
-                y1 = float(box["y1"])
-                x2 = float(box["x2"])
-                y2 = float(box["y2"])
+                # Reject non-finite coordinates before clipping can hide them.
+                if not all(math.isfinite(v) for v in (x1, y1, x2, y2)):
+                    continue
 
                 # Clip all four box coordinates to the valid image boundaries.
                 x1 = max(0.0, min(x1, image_width))

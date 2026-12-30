@@ -1,4 +1,5 @@
-﻿experiment:
+# Run D. Real day/night mix with 16,560 frames from each training pool.
+experiment:
   name: real_day_night
 
 seed: 42

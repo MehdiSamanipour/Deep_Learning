@@ -1,3 +1,5 @@
+"""Slides 4 and 8. Fine-tune the detector and rank epochs by night development mAP."""
+
 import argparse
 import json
 import random
@@ -19,9 +21,15 @@ from evaluate import (
     evaluate_detector,
     print_evaluation_results,
 )
+from experiment_checks import (
+    canonical_config,
+    check_resume,
+    check_run,
+    check_split,
+    with_run_root,
+)
 from model import build_model
-from experiment_checks import canonical_config, check_resume, check_run
-
+from study import RUN_LABELS
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -155,33 +163,22 @@ def train_one_epoch(
             )
 
             # Sum the RPN and detection-head classification and box-regression losses.
-            total_loss = sum(
-                loss
-                for loss in loss_dict.values()
-            )
+            total_loss = sum(loss for loss in loss_dict.values())
 
         # Stop if the loss is NaN or infinite instead of continuing an invalid run.
         if not torch.isfinite(total_loss).item():
-            raise RuntimeError(
-                f"Non-finite loss detected: {total_loss.item()}"
-            )
+            raise RuntimeError(f"Non-finite loss detected: {total_loss.item()}")
 
         # Backpropagate the scaled loss; the scaler handles the optimizer update below.
         scaler.scale(total_loss).backward()
         scaler.step(optimizer)
         scaler.update()
 
-        current_losses = {
-            name: loss.detach().item()
-            for name, loss in loss_dict.items()
-        }
+        current_losses = {name: loss.detach().item() for name, loss in loss_dict.items()}
         current_losses["total_loss"] = total_loss.detach().item()
 
         for name, value in current_losses.items():
-            running_losses[name] = (
-                running_losses.get(name, 0.0)
-                + value
-            )
+            running_losses[name] = running_losses.get(name, 0.0) + value
 
         total_steps += 1
 
@@ -201,20 +198,11 @@ def train_one_epoch(
 
     elapsed_seconds = time.perf_counter() - start_time
 
-    average_losses = {
-        name: value / total_steps
-        for name, value in running_losses.items()
-    }
+    average_losses = {name: value / total_steps for name, value in running_losses.items()}
 
-    peak_allocated_gb = (
-        torch.cuda.max_memory_allocated()
-        / (1024 ** 3)
-    )
+    peak_allocated_gb = torch.cuda.max_memory_allocated() / (1024**3)
 
-    peak_reserved_gb = (
-        torch.cuda.max_memory_reserved()
-        / (1024 ** 3)
-    )
+    peak_reserved_gb = torch.cuda.max_memory_reserved() / (1024**3)
 
     average_losses["training_seconds"] = elapsed_seconds
     average_losses["peak_allocated_gb"] = peak_allocated_gb
@@ -268,15 +256,9 @@ def load_checkpoint(
     check_resume(checkpoint["config"], config)
     check_run(checkpoint, history, config["experiment"]["name"], selected=False)
 
-    model.load_state_dict(
-        checkpoint["model_state_dict"]
-    )
-    optimizer.load_state_dict(
-        checkpoint["optimizer_state_dict"]
-    )
-    scaler.load_state_dict(
-        checkpoint["scaler_state_dict"]
-    )
+    model.load_state_dict(checkpoint["model_state_dict"])
+    optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
+    scaler.load_state_dict(checkpoint["scaler_state_dict"])
 
     start_epoch = checkpoint["epoch"] + 1
     best_night_map = checkpoint.get(
@@ -301,7 +283,13 @@ def save_json(data, path):
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--run-root",
+        type=Path,
+        default=Path("outputs/reproduction/run_01"),
+        help="Parent directory for fresh A-D runs.",
+    )
 
     parser.add_argument(
         "--config",
@@ -323,7 +311,8 @@ def main():
     args = parser.parse_args()
 
     config_path = resolve_path(args.config)
-    config = load_config(config_path)
+    # Published checkpoints are read-only inputs. Write new runs separately.
+    config = with_run_root(load_config(config_path), args.run_root)
 
     seed = int(config["seed"])
     set_seed(seed)
@@ -335,21 +324,13 @@ def main():
 
     experiment_name = config["experiment"]["name"]
 
-    data_root = resolve_path(
-        config["data"]["root"]
-    )
+    data_root = resolve_path(config["data"]["root"])
 
-    train_manifest = resolve_path(
-        config["data"]["train_manifest"]
-    )
+    train_manifest = resolve_path(config["data"]["train_manifest"])
 
-    daytime_dev_manifest = resolve_path(
-        config["data"]["daytime_dev_manifest"]
-    )
+    daytime_dev_manifest = resolve_path(config["data"]["daytime_dev_manifest"])
 
-    night_dev_manifest = resolve_path(
-        config["data"]["night_dev_manifest"]
-    )
+    night_dev_manifest = resolve_path(config["data"]["night_dev_manifest"])
 
     augmentation_name = config["data"].get(
         "augmentation",
@@ -359,16 +340,14 @@ def main():
     training_config = config["training"]
     evaluation_config = config["evaluation"]
 
-    output_dir = resolve_path(
-        config["output"]["directory"]
-    )
+    output_dir = resolve_path(config["output"]["directory"])
+
+    if output_dir.resolve().is_relative_to((PROJECT_ROOT / "outputs/experiments").resolve()):
+        raise ValueError("The published checkpoints are read-only. Choose a new --run-root.")
 
     # Keep the diagnostic run separate from the full training experiment.
     if args.smoke_test:
-        output_dir = (
-            output_dir.parent
-            / f"{experiment_name}_smoke"
-        )
+        output_dir = PROJECT_ROOT / "outputs" / "review" / "smoke" / experiment_name
 
     output_dir.mkdir(
         parents=True,
@@ -385,17 +364,15 @@ def main():
         )
 
     # Apply the chosen augmentation to training data; development images stay unchanged.
-    train_transform = build_training_transform(
-        augmentation_name
-    )
+    train_transform = build_training_transform(augmentation_name)
 
     print("=" * 70)
     print("BDD100K FASTER R-CNN TRAINING")
     print("=" * 70)
 
     print()
-    print(f"Experiment: {experiment_name}")
-    print(f"Augmentation: {augmentation_name}")
+    print(f"Experiment: {RUN_LABELS.get(experiment_name, experiment_name)}")
+    print(f"Augmentation identifier: {augmentation_name}")
     print(f"GPU: {torch.cuda.get_device_name(0)}")
     print(f"Output: {output_dir}")
 
@@ -409,7 +386,7 @@ def main():
         transform=train_transform,
     )
 
-    _, daytime_dev_loader = create_loader(
+    day_dev, daytime_dev_loader = create_loader(
         manifest_path=daytime_dev_manifest,
         data_root=data_root,
         batch_size=int(evaluation_config["batch_size"]),
@@ -419,7 +396,7 @@ def main():
         transform=None,
     )
 
-    _, night_dev_loader = create_loader(
+    night_dev, night_dev_loader = create_loader(
         manifest_path=night_dev_manifest,
         data_root=data_root,
         batch_size=int(evaluation_config["batch_size"]),
@@ -432,6 +409,20 @@ def main():
     print()
     print(f"Training samples: {len(train_dataset):,}")
 
+    if experiment_name in RUN_LABELS:
+        # The two development sets come from the official training partition.
+        balance = (
+            {"daytime": 16560, "night": 16560}
+            if experiment_name == "real_day_night"
+            else {"daytime": 33120}
+        )
+        check_split(train_dataset.samples, "train", balance)
+        check_split(day_dev.samples, "train", {"daytime": 3680})
+        check_split(night_dev.samples, "train", {"night": 2802})
+        names = [set(ds.samples["name"]) for ds in (train_dataset, day_dev, night_dev)]
+        if len(set.union(*names)) != sum(map(len, names)):
+            raise ValueError("An image appears in more than one training or development split.")
+
     # Construct the detector using the architecture and image-size settings.
     model = build_model(
         num_classes=int(config["model"]["num_classes"]),
@@ -441,9 +432,7 @@ def main():
     )
 
     # Retain low-confidence detections for development precision-recall ranking.
-    model.roi_heads.score_thresh = float(
-        evaluation_config["score_threshold"]
-    )
+    model.roi_heads.score_thresh = float(evaluation_config["score_threshold"])
 
     model.to(device)
 
@@ -481,8 +470,9 @@ def main():
             raise ValueError("Restoring a full run requires its matching history.csv.")
         history = pd.read_csv(history_path).to_dict(orient="records")
         # A previous best may never be beaten after resuming. Verify it first.
-        previous_best = torch.load(output_dir / "best_night_map.pth",
-                                   map_location="cpu", weights_only=True)
+        previous_best = torch.load(
+            output_dir / "best_night_map.pth", map_location="cpu", weights_only=True
+        )
         check_resume(previous_best["config"], config)
         check_run(previous_best, history, experiment_name, selected=True)
         del previous_best
@@ -527,18 +517,9 @@ def main():
         )
 
         print()
-        print(
-            f"Average training loss: "
-            f"{train_metrics['total_loss']:.4f}"
-        )
-        print(
-            f"Training time: "
-            f"{train_metrics['training_seconds'] / 60:.2f} min"
-        )
-        print(
-            f"Peak allocated VRAM: "
-            f"{train_metrics['peak_allocated_gb']:.2f} GB"
-        )
+        print(f"Average training loss: {train_metrics['total_loss']:.4f}")
+        print(f"Training time: {train_metrics['training_seconds'] / 60:.2f} min")
+        print(f"Peak allocated VRAM: {train_metrics['peak_allocated_gb']:.2f} GiB")
 
         if args.smoke_test:
             print()
@@ -599,10 +580,7 @@ def main():
         pd.DataFrame(history).to_csv(temporary, index=False)
         temporary.replace(history_path)
 
-        evaluation_path = (
-            output_dir
-            / f"evaluation_epoch_{epoch:02d}.json"
-        )
+        evaluation_path = output_dir / f"evaluation_epoch_{epoch:02d}.json"
 
         save_json(
             {
@@ -619,10 +597,7 @@ def main():
         if current_night_map > best_night_map:
             best_night_map = current_night_map
 
-            best_checkpoint = (
-                output_dir
-                / "best_night_map.pth"
-            )
+            best_checkpoint = output_dir / "best_night_map.pth"
 
             save_checkpoint(
                 best_checkpoint,
@@ -636,10 +611,7 @@ def main():
 
             print()
             print("New best night-time development mAP.")
-            print(
-                f"Best Night Dev mAP: "
-                f"{best_night_map * 100:.2f}%"
-            )
+            print(f"Best Night Dev mAP: {best_night_map * 100:.2f}%")
 
         # Also save the latest state so an interrupted experiment can be resumed.
         last_checkpoint = output_dir / "last.pth"
@@ -661,10 +633,7 @@ def main():
         print("=" * 70)
 
         print()
-        print(
-            f"Best Night Dev mAP: "
-            f"{best_night_map * 100:.2f}%"
-        )
+        print(f"Best Night Dev mAP: {best_night_map * 100:.2f}%")
         print("Results directory:")
         print(output_dir)
 

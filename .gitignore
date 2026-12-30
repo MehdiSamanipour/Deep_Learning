@@ -1,4 +1,4 @@
-﻿# Python environment
+# Python environment
 .venv/
 venv/
 env/
@@ -43,10 +43,7 @@ Thumbs.db
 *.synctex.gz
 *.toc
 
-# Local follow-up outputs (including large new checkpoints)
-outputs/extended_study/
-
-# Private local academic deliverables: do not publish
+# Private submission files
 /report/
 /scripts/
 /video/
@@ -54,3 +51,5 @@ outputs/extended_study/
 # Local validation and re-evaluation outputs
 /outputs/review/
 /outputs/reevaluation/
+/outputs/reproduction/
+.ruff_cache/

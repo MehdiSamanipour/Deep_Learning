@@ -2,7 +2,7 @@
   "schema_version": 1,
   "repository": "https://github.com/MehdiSamanipour/Deep_Learning",
   "source_snapshot_commit": "678457441e9648a5b868ef3c202ec059dab511e7",
-  "description": "Selected model checkpoint identities read from the recorded Git LFS pointers. The binaries are excluded from Group31_Code.zip. Their payloads were not downloaded or evaluated in this audit.",
+  "description": "Selected checkpoint identities from the original Git LFS pointers. The portable code and results package includes this index. The four weight files are available separately through Git LFS.",
   "total_selected_size_bytes": 1321718992,
   "selected_checkpoints": [
     {
